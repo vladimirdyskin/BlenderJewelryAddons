@@ -224,6 +224,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   иначе сегменты касаются по линии). Труба Curve to Mesh, вершины по номеру столбца/строки
   (атрибуты `_cr_col`/`_cr_row` с пути и профиля): точки угла — пересечения плоскостей фасок,
   совпавшие вершины сливает Merge by Distance, все грани плоские. Мастер-версия — в `MyAssets.blend`.
+- `tools/gn_facet_ring_build.py` — группа `My_Facet_Ring`: гранёное обручальное кольцо (снаружи плоские
+  ромбы и треугольники, внутри цилиндр), ось по Y, один замкнутый меш без Boolean. Входы Inner Diameter,
+  Thickness (до центра ромба), Width, Segment Size (длина ромба по окружности; число сегментов целое и
+  не меньше, чем нужно, чтобы на краю осталось 0.15 Thickness металла). Боковины и цилиндр — Grid,
+  ромбы и треугольники — многоугольники Mesh Circle, вершины формулой по индексу + Merge by Distance.
+  Мастер-версия — ассет в `MyAssets.blend` (MyAsset), обновлять `publish()` из скрипта на этом файле.
 - `gn_instance_face_build.py` (корень, только локально) — графы «Instance Face» / «My Instance Face».
 
 # Открытая задача: Gems List on Curve
