@@ -19,7 +19,7 @@ import os
 import bpy
 
 CATALOG_ID = "0d8c4291-31b6-4372-87df-d74166d6de54"     # MyAsset
-GROUPS = ("My_Stone", "My_Stone_Prongs", "My_Stone_Cast", "My_Setting_Bool")
+GROUPS = ("My_Stone", "My_Stone_Prongs", "My_Stone_Cast", "My_Setting_Bool", "My_Stone_Cutter")
 EMERALD = "Unit Emerald"
 SAVE_VERSIONS = 3                                       # factory-startup держит только .blend1
 

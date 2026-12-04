@@ -552,7 +552,10 @@ def rebuild_linked_cast_instances(gem: Object) -> None:
 
 
 def _create_or_update_cast_instance(template: Object, gem: Object, collection) -> tuple[Object, bool]:
-    linked = _linked_cast_instances(gem)
+    # у камня своя привязка на каждый шаблон (каст, крапана, катер) — чужую не перенацеливаем
+    linked = [
+        obj for obj in _linked_cast_instances(gem) if obj.parametric_cast_instance.template_object is template
+    ]
     instance = linked[0] if linked else None
     created = instance is None
     if instance is None:

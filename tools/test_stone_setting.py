@@ -84,6 +84,15 @@
    без скруглённых вершин пути — 0), срез углов 0.2..1.5 Edge Round (круглый рант — только верхняя граница);
    Wall и Basket Flat — верх и низ на прежней высоте (1e-4). Bezel + Set: заход губы тот же, что при 0
    (Round, Oval, Cushion — 0.01 мм; с острыми вершинами — галтель до 0.5 Edge Round); Round — и габарит.
+19. Height (высота камня): Round 6.5 и Emerald 8 x 10, полный стек, Wall и Bezel, Height 0 и (1.3, 0.8) высоты
+   камня-единицы * W — камень остаётся инстансом Diam, его высота = Height (0.001 мм; 0 — как Width); площадка,
+   калетта, верх крапанов и низ каста сдвигаются вместе с камнем (0.002); замкнуто, одна оболочка, металл не в
+   камне; Height 0 — те же вершины, что до задания Height.
+20. Большой наклон (предел сужения каста): 17 огранок (длинная сторона 7 мм), Tilt 15°, Below Culet 0.6,
+   Cast Thickness 0.6, Wall / Bezel / Basket Flat / Basket Round / Crown, Edge Round 0 и 0.08 — в касте не больше
+   TILT_CROSS_OK пар пересекающихся несоседних треугольников (касания на швах булеанов посадки и прорези — были и
+   до предела); полный стек замкнут. Сердце при Cast Thickness 0.8 и Below Culet 1.0 (отступ внутрь 55 %
+   полуширины) ещё выворачивается — вне раздела.
 Разделы 1-16 идут с Edge Round 0 (stack_defaults): там проверяются точные размеры конструкции.
 """
 
@@ -2356,6 +2365,127 @@ def check_cast_round(errors, ss):
         worst["lip"][0], worst["lip"][1]))
 
 
+def check_height(errors, ss, cutter):
+    """Раздел 19: вход Height у My_Stone — камень растягивается по Z, крапана, каст и посадка следуют."""
+    print("height case                      stone h   table   culet   prong top  cast bottom  closed in")
+    for cut, w, ln, diam in (("Round", 6.5, 6.5, bpy.data.objects["RWPRound"]), ("Emerald", 8.0, 10.0, None)):
+        ob = ss["setup"](cut, w, ln, diam=diam, cutter=cutter if cut == "Round" else None, name="Height %s" % cut)
+        unit = diam or get(ob, "My_Stone", (None, "Diam")) or bpy.data.objects["Unit " + cut]
+        zs = [v.co.z for v in unit.data.vertices]
+        h_unit = (max(zs) - min(zs)) * w
+        for kind in ("Wall", "Bezel"):
+            stack_defaults(ob, ss)
+            put(ob, "My_Stone_Prongs", ("Prongs", "ø"), 0.8)
+            put(ob, "My_Stone_Cast", (None, "Type"), kind)
+            mod(ob, "My_Stone_Prongs").show_viewport = kind == "Wall"
+            base = None
+            for k in (0.0, 1.3, 0.8):
+                height = k * h_unit
+                put(ob, "My_Stone", ("Stone", "Height"), height)
+                dg = bpy.context.evaluated_depsgraph_get()
+                dg.update()
+                # инстанс depsgraph живёт только внутри цикла — масштаб читать сразу
+                inst = [i.matrix_world.to_scale().z for i in dg.object_instances
+                        if i.is_instance and i.parent and i.parent.original == ob and i.object.original == unit]
+                sz = inst[0] if inst else 0.0
+                table, culet = max(zs) * sz, min(zs) * sz
+                m = evaluate(ob)
+                closed = closed_outward(m[0], m[1])
+                inside = inside_stone(m[0], unit, w, ln) if not sz or abs(sz - w) < 1e-6 else 0
+                if sz and abs(sz - w) > 1e-6:
+                    stretched = unit.data.copy()
+                    stretched.transform(Matrix.Diagonal((1.0, 1.0, sz / w, 1.0)))
+                    tmp = bpy.data.objects.new("_h_stone", stretched)
+                    inside = inside_stone(m[0], tmp, w, ln)
+                    bpy.data.objects.remove(tmp)
+                    bpy.data.meshes.remove(stretched)
+                put(ob, "My_Setting_Bool", ("Bool", "BoolCutter"), True)
+                mod(ob, "My_Stone_Cast").show_viewport = False
+                mod(ob, "My_Setting_Bool").show_viewport = False
+                top = max(v.z for v in evaluate(ob)[0]) if kind == "Wall" else None
+                mod(ob, "My_Stone_Cast").show_viewport = True
+                mod(ob, "My_Setting_Bool").show_viewport = True
+                bottom = min(v.z for v in m[0])
+                row_ = (sz * (max(zs) - min(zs)), table, culet, top, bottom)
+                if base is None:
+                    base, first = row_, m[0]
+                tag = "height %s %s k %.1f" % (cut.lower(), kind.lower(), k)
+                print("%-32s %7.3f %7.3f %7.3f %10s %11.3f  %s(%d) %d" % (
+                    tag, row_[0], table, culet, "%.3f" % top if top is not None else "-", bottom, closed[0], closed[1],
+                    inside))
+                bad = []
+                want_h = height if height else h_unit
+                if not inst or abs(row_[0] - want_h) > 1e-3:
+                    bad.append("stone height %.4f, want %.4f (instance %s)" % (row_[0], want_h, bool(inst)))
+                if closed != (True, 1) or inside:
+                    bad.append("closed %s (%d), %d verts in stone" % (closed[0], closed[1], inside))
+                # сдвиг вместе с камнем: верх крапанов — с площадкой, низ каста — с калеттой
+                if top is not None and abs((top - base[3]) - (table - base[1])) > 0.002:
+                    bad.append("prong top moved %.4f, table %.4f" % (top - base[3], table - base[1]))
+                if abs((bottom - base[4]) - (culet - base[2])) > 0.002:
+                    bad.append("cast bottom moved %.4f, culet %.4f" % (bottom - base[4], culet - base[2]))
+                errors.extend("%s: %s" % (tag, e) for e in bad)
+            # Height обратно в 0 — те же вершины
+            put(ob, "My_Stone", ("Stone", "Height"), 0.0)
+            again = evaluate(ob)[0]
+            if len(again) != len(first) or any((p_ - q_).length > 1e-6 for p_, q_ in zip(again, first)):
+                errors.append("height %s %s: Height back to 0 changes vertices" % (cut.lower(), kind.lower()))
+            mod(ob, "My_Stone_Prongs").show_viewport = True
+        stack_defaults(ob, ss)
+
+
+def self_crossings(mesh):
+    """Пары пересекающихся треугольников без общих вершин (evaluate: вершины, ..., треугольники по вершинам)."""
+    verts, tri_verts = mesh[0], mesh[5]
+    bvh = BVHTree.FromPolygons(verts, tri_verts)
+    return sum(1 for a, b_ in bvh.overlap(bvh) if a < b_ and not set(tri_verts[a]) & set(tri_verts[b_]))
+
+
+TILT_CROSS_OK = 10
+
+
+def check_tilt_limit(errors, ss):
+    """Раздел 20: Tilt 15° и толстая стенка — срезы углов и скругления не выворачиваются (предел сужения)."""
+    gems = ss["mods"]()[2].load_module("gem_cast_gems", ss["mods"]()[2].GEMS_PATH)
+    print("tilt limit case                    crossings (Edge Round 0 / 0.08)  full stack")
+    worst = 0
+    for cut in ss["CUTS"]:
+        w, ln = cut_size(gems, cut)
+        ob = ss["setup"](cut, w, ln, name="All %s" % cut)
+        hide = [mod(ob, g) for g in ("My_Stone_Prongs", "My_Setting_Bool")]
+        for kind, shape in CAST_ROUND_TYPES:
+            stack_defaults(ob, ss)
+            put(ob, "My_Stone", ("Setting", "Tilt"), radians(15.0))
+            put(ob, "My_Stone", ("Setting", "Below Culet"), 0.6)
+            put(ob, "My_Stone_Prongs", ("Prongs", "ø"), ALL_DIA)
+            put(ob, "My_Stone_Cast", ("Cast", "Cast Thickness"), 0.6)
+            put(ob, "My_Stone_Cast", (None, "Type"), kind)
+            if shape:
+                put(ob, "My_Stone_Cast", ("Basket", "Rail Shape"), shape)
+            tag = "tilt %s %s" % (cut.lower(), (kind + (" " + shape if shape else "")).lower())
+            res, bad = [], []
+            for er in (0.0, 0.08):
+                put(ob, "My_Stone", ("Setting", "Edge Round"), er)
+                for md in hide:
+                    md.show_viewport = False
+                n = self_crossings(evaluate(ob))
+                for md in hide:
+                    md.show_viewport = kind != "Bezel" or md.name != "My_Stone_Prongs"
+                res.append(n)
+                worst = max(worst, n)
+                if n > TILT_CROSS_OK:
+                    bad.append("Edge Round %g: %d crossing triangle pairs in the cast" % (er, n))
+            m = evaluate(ob)
+            closed = closed_outward(m[0], m[1])
+            hide[0].show_viewport = True
+            if not closed[0]:
+                bad.append("full stack not closed (%d shells)" % closed[1])
+            print("%-34s %5d / %5d                      %s(%d)" % (tag, res[0], res[1], closed[0], closed[1]))
+            errors.extend("%s: %s" % (tag, e) for e in bad)
+        stack_defaults(ob, ss)
+    print("tilt limit: worst %d crossing pairs" % worst)
+
+
 def render_new_types(ss, crowns):
     """Pear V + два круглых | Princess четыре V, Set | Emerald лапки, Set | Round корона 4 | Round корона 6;
     ряды — 3/4 и сверху (у корон — сбоку)."""
@@ -2540,6 +2670,8 @@ def main():
     crowns = check_crown(errors, ss, cutter)
     check_edge_round(errors, ss)
     check_cast_round(errors, ss)
+    check_height(errors, ss, cutter)
+    check_tilt_limit(errors, ss)
     print("nodes: %s" % ", ".join("%s %d" % (g, len(groups[g].nodes)) for g in ss["ORDER"]))
     if "--preview" in args:
         render_sheet(ss, round_ob, em_ob)
