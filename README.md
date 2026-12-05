@@ -31,27 +31,17 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 
 ## Что где в Blender (вкладка Jewelry)
 
-| Панель | Что делает |
+Панели идут в порядке работы над изделием. Каждая сворачивается, Blender запоминает состояние.
+
+| Панель | Что в ней |
 |---|---|
-| **Parametric Gems** | Камни с настоящей огранкой, редактируемые размеры, метаданные JewelCraft, связанные касты, контроль диаметра кольца. Настройки камня — также в Properties → Object |
-| **Gem from Outline** | Параметрическая груша по контуру рундиста выбранного каста (My_Stone): Make Parametric Pear, Update |
-| **Surface Pave** | Закрасить область на поверхности — и на ней раскладываются круглые камни. Live Pave: камни появляются и исчезают прямо при закраске |
-| **Jewel Tools** | Набор кнопок, см. ниже |
+| **Gems** | **Parametric Gems** — камни с настоящей огранкой, редактируемые размеры, метаданные JewelCraft, связанные касты (настройки камня также в Properties → Object). **Gem from Outline** — параметрическая груша по контуру рундиста выбранного каста (My_Stone) |
+| **Setting** | **Prong Points to Mesh** — места крапанов каста в меш объекта для правки руками. **Link Identical** — связать одинаковые камни / крапана в общий меш (выделенные или все). **Surface Pave** — закрасить область на поверхности, и на ней раскладываются круглые камни; Live Pave показывает их прямо при закраске |
+| **Modeling** | **Object:** Toggle Display As — выделенные меши Solid ↔ Wire (кнопка есть и в шапке вьюпорта); Apply Follow Path — запечь положение от констрейнта Follow Path и убрать его. **Curve:** Subdivide X (досабдив меша перед Curve-модификатором), Symmetrize Curve. **Faces** (видно только в Edit Mode): Even Gap, Spread, Shuffle, Insert Between. **Geometry Nodes:** Rebuild Instance Face |
 | **Pretty Ruler** | Красивые размеры поверх штатного Measure: стрелки, выноски, углы, привязка к геометрии, калибровка референса по линейке. **Publish** — выгрузка GLB с размерами в веб-просмотрщик |
+| **Output** | **Metal for STL:** Build Metal Mesh — весь металл в один замкнутый меш для печати; Weigh Selected — объём и вес. **Design Report** — отчёт по камням и металлу в PNG (данные из JewelCraft), папка — поле Folder. **Hi-Res Snapshot** — снимок вьюпорта в любом разрешении; разрешение, фон и раскладка — в Snapshot Settings |
 
-**Jewel Tools** по блокам:
-
-| Блок | Кнопки |
-|---|---|
-| Hi-Res Snapshot | Снимок вьюпорта в любом разрешении (один вид, Quad 2×2, несколько вьюпортов в ряд) |
-| Object | **Toggle Display As** — выделенные меши Solid ↔ Wire (кнопка есть и в шапке вьюпорта); **Apply Follow Path** — запечь положение от констрейнта Follow Path и убрать его |
-| Face Tools (Edit Mode) | Even Gap (равный зазор между гранями), Spread, Shuffle, Insert Between |
-| Geometry Nodes | Rebuild Instance Face |
-| Curve Preparation | Subdivide X (досабдив кривой перед Curve-модификатором), Symmetrize Curve |
-| Gem / Prong Optimization | Связать одинаковые камни / крапана в общий меш (выделенные или все) |
-| Stone Setting | Prong Points to Mesh — места крапанов каста в меш объекта для правки руками |
-| Metal for STL | Build Metal Mesh — весь металл в один замкнутый меш для печати; Weigh Selected — объём и вес |
-| Design Report | Отчёт по камням и металлу в PNG (данные из JewelCraft), папка сохранения — поле Folder |
+Кнопки, которым не подходит выделение, серые: например, Symmetrize Curve активна только на кривой.
 
 ## Geometry Nodes группы
 
@@ -96,6 +86,8 @@ tools/dev/              отладка и разовые утилиты
 
 - **Новый модуль:** файл в `jewel_tools/`, симлинк в `jewelry_suite/`, строка в `_MODULES`
   (`jewelry_suite/__init__.py`) и в `SUITE_SUBMODULES` (`tools/enable_jewelry_suite_live.py`).
+- **Раскладка панелей:** группы и кнопки — `jewel_tools/ui_panel.py`; в какую группу попадает
+  панель модуля — таблица `_LAYOUT` в `jewelry_suite/__init__.py`.
 - **Перезагрузить аддон в открытом Blender:** прогнать `tools/enable_jewelry_suite_live.py`.
 - **Тесты:** `Blender --factory-startup --background --python-exit-code 1 --python tools/tests/<test>.py`.
   Чтобы фоновый Blender не трогал настоящие настройки — `BLENDER_USER_RESOURCES=<tmp>/5.2`.

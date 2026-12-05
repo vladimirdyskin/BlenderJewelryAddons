@@ -5,7 +5,9 @@ from __future__ import annotations
 from . import curve_symmetry, design_report_png, face_tools, gems, gn_instance_face, gn_subdivide_x, hires_snapshot, link_gems, metal_union, object_utils, param_gem, pretty_ruler, prong_points, ruler_publish, surface_pave, ui_panel
 
 
+# ui_panel первым: в нём панели-группы, родители для панелей остальных модулей.
 _MODULES = (
+    ui_panel,
     gems,
     face_tools,
     gn_instance_face,
@@ -18,11 +20,30 @@ _MODULES = (
     param_gem,
     prong_points,
     surface_pave,
-    ui_panel,
     pretty_ruler,
     ruler_publish,
     design_report_png,
 )
+
+# Раскладка вкладки Jewelry: (модуль, панель, группа из ui_panel или None, порядок, свёрнута по умолчанию).
+# Задаётся здесь, а не в самих модулях, чтобы они регистрировались и по отдельности (тесты, отдельный zip).
+_LAYOUT = (
+    (gems, "VIEW3D_PT_parametric_gems", "VIEW3D_PT_jewel_gems", 0, False),
+    (param_gem, "VIEW3D_PT_param_gem", "VIEW3D_PT_jewel_gems", 1, True),
+    (surface_pave, "VIEW3D_PT_surface_pave", "VIEW3D_PT_jewel_setting", 0, True),
+    (pretty_ruler, "VIEW3D_PT_pretty_ruler", None, 3, True),
+)
+
+
+def _apply_layout() -> None:
+    for module, name, parent, order, closed in _LAYOUT:
+        cls = getattr(module, name)
+        if parent:
+            cls.bl_parent_id = parent
+        cls.bl_order = order
+        if closed:
+            cls.bl_options = {"DEFAULT_CLOSED"}
+
 
 _registered_modules: list[object] = []
 
@@ -31,6 +52,7 @@ def register() -> None:
     if _registered_modules:
         return
 
+    _apply_layout()
     try:
         for module in _MODULES:
             module.register()

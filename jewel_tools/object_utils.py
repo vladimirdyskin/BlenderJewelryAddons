@@ -3,7 +3,7 @@
 """Мелкие операции над объектами: Toggle Display As и Apply Follow Path.
 
 Перенесено из отдельных аддонов my_button.py («Toggle Display Full») и
-apply_follow_path_addon.py, логика без изменений. Кнопки — в панели Jewel Tools
+apply_follow_path_addon.py, логика без изменений. Кнопки — в панели Modeling
 (ui_panel.py), Toggle Display дополнительно в шапке 3D-вьюпорта.
 """
 

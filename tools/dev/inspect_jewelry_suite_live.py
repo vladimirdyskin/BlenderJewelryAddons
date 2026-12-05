@@ -27,7 +27,7 @@ result = {
     },
     "panel_categories": {
         "parametric_gems": bpy.types.VIEW3D_PT_parametric_gems.bl_category,
-        "jewel_tools": bpy.types.VIEW3D_PT_jewel_tools.bl_category,
+        "jewel_modeling": bpy.types.VIEW3D_PT_jewel_modeling.bl_category,
         "pretty_ruler": bpy.types.VIEW3D_PT_pretty_ruler.bl_category,
     },
     "operators": {

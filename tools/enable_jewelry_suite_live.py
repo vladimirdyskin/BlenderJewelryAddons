@@ -147,7 +147,7 @@ result = {
     },
     "panels": {
         "parametric_gems": hasattr(bpy.types, "VIEW3D_PT_parametric_gems"),
-        "jewel_tools": hasattr(bpy.types, "VIEW3D_PT_jewel_tools"),
+        "jewel_groups": all(hasattr(bpy.types, "VIEW3D_PT_jewel_" + n) for n in ("gems", "setting", "modeling", "output")),
         "surface_pave": hasattr(bpy.types, "VIEW3D_PT_surface_pave"),
         "pretty_ruler": hasattr(bpy.types, "VIEW3D_PT_pretty_ruler"),
     },

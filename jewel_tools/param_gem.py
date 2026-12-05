@@ -350,8 +350,8 @@ class OBJECT_OT_param_gem_update(Operator):
 
 
 class VIEW3D_PT_param_gem(bpy.types.Panel):
-    """Своя панель во вкладке Jewelry: в ней уже есть «Parametric Gems» аддона шаблонных камней,
-    поэтому имя другое, а блок внутри Jewel Tools терялся."""
+    """Своя панель во вкладке Jewelry (в Suite — подпанель группы Gems): там уже есть
+    «Parametric Gems» аддона шаблонных камней, поэтому имя другое."""
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Jewelry"

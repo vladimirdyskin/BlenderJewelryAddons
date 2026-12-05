@@ -1,4 +1,8 @@
-# Единая N-панель аддона (вкладка "Jewel" в сайдбаре вьюпорта).
+# Вкладка Jewelry в сайдбаре вьюпорта: группы панелей в порядке работы над изделием.
+#   Gems -> Setting -> Modeling -> (Pretty Ruler) -> Output
+# Здесь только панели-группы и кнопки модулей jewel_tools. Панели с собственной логикой
+# (Parametric Gems, Gem from Outline, Surface Pave, Pretty Ruler) живут в своих модулях
+# и подсаживаются в группы таблицей _LAYOUT в jewelry_suite/__init__.py.
 # Поля снимка живут в Scene (PropertyGroup) и прокидываются в оператор при клике.
 
 import bpy
@@ -20,28 +24,100 @@ class JewelSnapProps(bpy.types.PropertyGroup):
         default='SINGLE')
 
 
-class VIEW3D_PT_jewel_tools(bpy.types.Panel):
+class _Group:
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
     bl_category = "Jewelry"
-    bl_label = "Jewel Tools"
+
+
+def _link_row(col, label, idname):
+    split = col.split(factor=0.3, align=True)
+    split.label(text=label)
+    row = split.row(align=True)
+    row.operator(idname, text="Selected").scope = 'SELECTED'
+    row.operator(idname, text="All").scope = 'ALL'
+
+
+class VIEW3D_PT_jewel_gems(_Group, bpy.types.Panel):
+    """Камни: подпанели Parametric Gems и Gem from Outline."""
+    bl_label = "Gems"
+    bl_order = 0
 
     def draw(self, context):
-        L = self.layout
-        p = context.scene.jewel_snap
+        pass
 
-        box = L.box()
-        box.label(text="Hi-Res Snapshot", icon='RENDER_STILL')
-        box.prop(p, "layout")
-        col = box.column(align=True)
-        col.prop(p, "resolution_x")
-        col.prop(p, "resolution_y")
-        box.prop(p, "file_format")
-        box.prop(p, "background")
-        if p.background == 'COLOR':
-            box.prop(p, "bg_color")
-        box.prop(p, "filepath")
-        op = box.operator("render.hires_viewport_snapshot", text="Save Snapshot", icon='RENDER_STILL')
+
+class VIEW3D_PT_jewel_setting(_Group, bpy.types.Panel):
+    """Закрепка: крапана, связывание одинаковых камней и крапанов; подпанель Surface Pave."""
+    bl_label = "Setting"
+    bl_order = 1
+
+    def draw(self, context):
+        layout = self.layout
+        layout.operator("object.prong_points_to_mesh", text="Prong Points to Mesh", icon='VERTEXSEL')
+        col = layout.column(align=True)
+        col.label(text="Link Identical", icon='LINKED')
+        _link_row(col, "Gems", "object.link_identical_gems")
+        _link_row(col, "Prongs", "object.link_identical_prongs")
+
+
+class VIEW3D_PT_jewel_modeling(_Group, bpy.types.Panel):
+    """Моделирование: объекты, кривые, грани, узлы."""
+    bl_label = "Modeling"
+    bl_order = 2
+
+    def draw(self, context):
+        layout = self.layout
+
+        col = layout.column(align=True)
+        col.label(text="Object", icon='OBJECT_DATA')
+        col.operator("object.toggle_display_as", icon='SHADING_WIRE')
+        col.operator("object.apply_follow_path", icon='CON_FOLLOWPATH')
+
+        col = layout.column(align=True)
+        col.label(text="Curve", icon='MOD_CURVE')
+        col.prop(context.scene.jewel_subdivide_x, "segment_length")
+        col.operator("object.add_subdivide_x_nodes", text="Add / Update Subdivide X", icon='GEOMETRY_NODES')
+        col.operator("curve.symmetrize_bezier", text="Symmetrize Curve", icon='MOD_MIRROR')
+
+        # у операторов граней нет poll: вне Edit Mode они бесполезны, блок не показываем
+        if context.mode == 'EDIT_MESH':
+            col = layout.column(align=True)
+            col.label(text="Faces", icon='FACESEL')
+            grid = col.grid_flow(row_major=True, columns=2, even_columns=True, align=True)
+            grid.operator("mesh.even_gap_faces", text="Even Gap")
+            grid.operator("mesh.spread_faces", text="Spread")
+            grid.operator("mesh.shuffle_faces", text="Shuffle")
+            grid.operator("mesh.insert_between_faces", text="Insert Between")
+
+        col = layout.column(align=True)
+        col.label(text="Geometry Nodes", icon='NODETREE')
+        col.operator("node.rebuild_instance_face", text="Rebuild Instance Face")
+
+
+class VIEW3D_PT_jewel_output(_Group, bpy.types.Panel):
+    """Выпуск: металл для STL, вес, отчёт, снимок."""
+    bl_label = "Output"
+    bl_order = 4
+    bl_options = {'DEFAULT_CLOSED'}
+
+    def draw(self, context):
+        layout = self.layout
+
+        col = layout.column(align=True)
+        col.label(text="Metal for STL", icon='MESH_DATA')
+        col.operator("object.metal_union", text="Build Metal Mesh", icon='MOD_BOOLEAN')
+        col.operator("object.metal_weigh", text="Weigh Selected", icon='RIGID_BODY')
+
+        col = layout.column(align=True)
+        col.label(text="Design Report", icon='TEXT')
+        col.prop(context.scene, "jewel_report_dir", text="Folder")
+        col.operator("wm.jewel_design_report_png", text="Save Report (PNG)", icon='IMAGE_DATA')
+
+        p = context.scene.jewel_snap
+        col = layout.column(align=True)
+        col.label(text="Hi-Res Snapshot", icon='RENDER_STILL')
+        op = col.operator("render.hires_viewport_snapshot", text="Save Snapshot", icon='RENDER_STILL')
         op.resolution_x = p.resolution_x
         op.resolution_y = p.resolution_y
         op.filepath = p.filepath
@@ -49,70 +125,32 @@ class VIEW3D_PT_jewel_tools(bpy.types.Panel):
         op.background = p.background
         op.bg_color = p.bg_color
         op.layout = p.layout
+        header, body = layout.panel("jewel_snapshot_settings", default_closed=True)
+        header.label(text="Snapshot Settings")
+        if body:
+            body.prop(p, "layout")
+            sub = body.column(align=True)
+            sub.prop(p, "resolution_x")
+            sub.prop(p, "resolution_y")
+            body.prop(p, "file_format")
+            body.prop(p, "background")
+            if p.background == 'COLOR':
+                body.prop(p, "bg_color")
+            body.prop(p, "filepath")
 
-        box = L.box()
-        box.label(text="Object", icon='OBJECT_DATA')
-        col = box.column(align=True)
-        col.operator("object.toggle_display_as", icon='SHADING_WIRE')
-        col.operator("object.apply_follow_path", icon='CON_FOLLOWPATH')
 
-        box = L.box()
-        box.label(text="Face Tools (Edit Mode)", icon='FACESEL')
-        col = box.column(align=True)
-        col.operator("mesh.even_gap_faces", text="Even Gap")
-        col.operator("mesh.spread_faces", text="Spread")
-        col.operator("mesh.shuffle_faces", text="Shuffle")
-        col.operator("mesh.insert_between_faces", text="Insert Between")
-
-        box = L.box()
-        box.label(text="Geometry Nodes", icon='NODETREE')
-        box.operator("node.rebuild_instance_face", text="Rebuild Instance Face")
-
-        box = L.box()
-        box.label(text="Curve Preparation", icon='MOD_CURVE')
-        p = context.scene.jewel_subdivide_x
-        box.prop(p, "segment_length")
-        box.operator("object.add_subdivide_x_nodes", text="Add / Update Subdivide X", icon='GEOMETRY_NODES')
-        box.operator("curve.symmetrize_bezier", text="Symmetrize Curve", icon='MOD_MIRROR')
-
-        box = L.box()
-        box.label(text="Gem Optimization", icon='LINKED')
-        row = box.row(align=True)
-        operator = row.operator("object.link_identical_gems", text="Link Selected")
-        operator.scope = 'SELECTED'
-        operator = row.operator("object.link_identical_gems", text="Link All")
-        operator.scope = 'ALL'
-
-        box = L.box()
-        box.label(text="Prong Optimization", icon='LINKED')
-        row = box.row(align=True)
-        operator = row.operator("object.link_identical_prongs", text="Link Selected")
-        operator.scope = 'SELECTED'
-        operator = row.operator("object.link_identical_prongs", text="Link All")
-        operator.scope = 'ALL'
-
-        box = L.box()
-        box.label(text="Stone Setting", icon='VERTEXSEL')
-        box.operator("object.prong_points_to_mesh", text="Prong Points to Mesh", icon='VERTEXSEL')
-
-        box = L.box()
-        box.label(text="Metal for STL", icon='MESH_DATA')
-        box.operator("object.metal_union", text="Build Metal Mesh", icon='MOD_BOOLEAN')
-        box.operator("object.metal_weigh", text="Weigh Selected", icon='RIGID_BODY')
-
-        box = L.box()
-        box.label(text="Design Report", icon='TEXT')
-        box.prop(context.scene, "jewel_report_dir", text="Folder")
-        box.operator("wm.jewel_design_report_png", text="Save Report (PNG)", icon='IMAGE_DATA')
+_PANELS = (VIEW3D_PT_jewel_gems, VIEW3D_PT_jewel_setting, VIEW3D_PT_jewel_modeling, VIEW3D_PT_jewel_output)
 
 
 def register():
     bpy.utils.register_class(JewelSnapProps)
     bpy.types.Scene.jewel_snap = bpy.props.PointerProperty(type=JewelSnapProps)
-    bpy.utils.register_class(VIEW3D_PT_jewel_tools)
+    for cls in _PANELS:
+        bpy.utils.register_class(cls)
 
 
 def unregister():
-    bpy.utils.unregister_class(VIEW3D_PT_jewel_tools)
+    for cls in reversed(_PANELS):
+        bpy.utils.unregister_class(cls)
     del bpy.types.Scene.jewel_snap
     bpy.utils.unregister_class(JewelSnapProps)

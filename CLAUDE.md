@@ -52,6 +52,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **Jewelry Suite** (extension, id `jewelry_suite`): папка `jewelry_suite/` собрана из
   относительных симлинков на модули `jewel_tools/`, `parametric_gems/`, `pretty_ruler_overlay/`.
+  Вкладка Jewelry: группы Gems / Setting / Modeling / Pretty Ruler / Output (`jewel_tools/ui_panel.py`);
+  панель модуля подсаживается в группу таблицей `_LAYOUT` в `jewelry_suite/__init__.py`, не через
+  `bl_parent_id` в самом модуле (модули должны регистрироваться и по отдельности).
   Новый модуль: файл в `jewel_tools/` + симлинк в `jewelry_suite/` + запись в `_MODULES`
   (`jewelry_suite/__init__.py`) + в список `SUITE_SUBMODULES` в `tools/enable_jewelry_suite_live.py`.
   Перезагрузка в открытом Blender: прогнать `tools/enable_jewelry_suite_live.py` через MCP.
@@ -207,7 +210,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     build-скриптов в фоновом Blender на самом `MyAssets.blend`: группа пересобирается на месте,
     пометка ассета и каталог сохраняются. У групп, помеченных из Python, пустой
     `catalog_simple_name` (read-only) — каталог задаёт UUID, это не ошибка.
-- `jewel_tools/metal_union.py` — кнопка Build Metal Mesh (Jewel Tools → Metal for STL): металл
+- `jewel_tools/metal_union.py` — кнопка Build Metal Mesh (панель Output → Metal for STL): металл
   выделенных объектов (меши + GN-инстансы, камни пропускаются) одним замкнутым мешем `Metal`
   в коллекции `Metal`; вход `Cutter` модификатора — катер по матрице каждого камня, вычитается
   после union. Manifold по островам: кольцо из 260 частей за ~0.3 с (Exact — 13.6 с).
