@@ -20,6 +20,7 @@ SUITE_SUBMODULES = (
     "pave_live",
     "surface_pave",
     "metal_union",
+    "object_utils",
     "param_gem",
     "prong_points",
     "ui_panel",

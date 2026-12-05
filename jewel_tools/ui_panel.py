@@ -51,6 +51,12 @@ class VIEW3D_PT_jewel_tools(bpy.types.Panel):
         op.layout = p.layout
 
         box = L.box()
+        box.label(text="Object", icon='OBJECT_DATA')
+        col = box.column(align=True)
+        col.operator("object.toggle_display_as", icon='SHADING_WIRE')
+        col.operator("object.apply_follow_path", icon='CON_FOLLOWPATH')
+
+        box = L.box()
         box.label(text="Face Tools (Edit Mode)", icon='FACESEL')
         col = box.column(align=True)
         col.operator("mesh.even_gap_faces", text="Even Gap")
