@@ -19,7 +19,7 @@ from math import atan2, ceil, floor, hypot, inf, pi, radians
 # Огранка: (острых углов — самые крутые повороты контура рундиста; гладких точек на участке
 # между соседними углами, без углов — во всей петле; участок-отрезок остаётся без точек).
 # По ним из шаблонов parametric_gems/assets/gems.blend (копия JewelCraft 3.0.0) посчитаны
-# CUT_LOOPS: tools/test_gem_outline.py -- --table
+# CUT_LOOPS: tools/tests/test_gem_outline.py -- --table
 CUT_SPECS = {
     "ROUND": (0, 8),
     "OVAL": (0, 8),

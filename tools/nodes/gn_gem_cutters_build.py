@@ -3,7 +3,7 @@ My_Gem_Cutters — катеры для камней. Модификатор на
 Два катера: Gap Cutter — между камнями, Stone Cutter — в центре каждого камня.
 
 Камни берутся с объекта Stones (кривая с My_Gems_Curve) через Object Info: инстансы
-с атрибутами gem_order, gem_up, gem_along, gem_r (см. tools/gn_gems_curve_build.py).
+с атрибутами gem_order, gem_up, gem_along, gem_r (см. tools/nodes/gn_gems_curve_build.py).
 
 Схема:
     Object Info (Original) -> Capture Instance Transform -> Instances to Points
@@ -29,7 +29,7 @@ My_Gem_Cutters — катеры для камней. Модификатор на
 
 Realize: катеры становятся мешем, отражённым переворачиваются грани.
 
-Помощники сборки (B, ensure_interface) — из tools/gn_prongs_build.py.
+Помощники сборки (B, ensure_interface) — из tools/nodes/gn_prongs_build.py.
 Интерфейс: сокеты только добавляются, повторный запуск не сбрасывает значения
 на модификаторах. Узлы пересобираются целиком.
 """
@@ -39,7 +39,7 @@ import importlib.util
 import os
 
 GROUP_NAME = "My_Gem_Cutters"
-PRONGS_PATH = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/gn_prongs_build.py")
+PRONGS_PATH = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/nodes/gn_prongs_build.py")
 
 # (имя, тип, default, min, max, панель, subtype)
 SOCKETS = [

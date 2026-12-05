@@ -57,7 +57,7 @@ Scroll Ornament — объёмный ювелирный завиток по кр
 publish() фоновым Blender на самом MyAssets.blend, чтобы не трогать открытую сессию:
 
     BLENDER_USER_RESOURCES=<временная папка>/5.2 Blender --factory-startup --background \\
-        ".../AssetLibrary/MyAssets.blend" --python tools/gn_scroll_ornament_build.py -- publish
+        ".../AssetLibrary/MyAssets.blend" --python tools/nodes/gn_scroll_ornament_build.py -- publish
 """
 
 import os

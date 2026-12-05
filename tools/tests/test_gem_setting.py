@@ -3,7 +3,7 @@
 """Каст My_Gem_Setting (jewel_tools/gem_setting.py) против вычисленного меша GN + SubD.
 
 Фоновый Blender:
-  Blender --factory-startup --background --python tools/test_gem_setting.py [-- --preview]
+  Blender --factory-startup --background --python tools/tests/test_gem_setting.py [-- --preview]
   --preview  ещё и лист dist/previews/gem_setting_v1.png
 Код выхода 1 — проверка не прошла.
 
@@ -22,7 +22,7 @@ import bpy
 from mathutils import Euler, Vector
 from mathutils.bvhtree import BVHTree
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from jewelry_suite import gem_outline as go, gem_setting as gs, gems  # gems — parametric_gems
 
@@ -61,7 +61,7 @@ def walk(links: dict) -> list:
 
 
 def crown_outline(verts, faces) -> list[tuple[float, float]]:
-    """Настоящий контур рундиста сверху (как в tools/test_gem_outline.py), против часовой."""
+    """Настоящий контур рундиста сверху (как в tools/tests/test_gem_outline.py), против часовой."""
     uses = {}
     for f in faces:
         nx = ny = nz = 0.0

@@ -1,6 +1,6 @@
 """
 My_Gem_Cast — каст с крапанами под некруглую огранку. Логика и входы — как у My_Round_Cast
-(tools/gn_round_cast_build.py), только вместо окружности — контур рундиста огранки.
+(tools/nodes/gn_round_cast_build.py), только вместо окружности — контур рундиста огранки.
 
 Камень: Diam — камень-единица (габарит XY 1 x 1 с центром в начале координат, рундист снизу на
 z = 0, высоты на единицу ширины), на выходе — его инстанс с масштабом (Width, Length, Width).
@@ -44,7 +44,7 @@ bottom_z = culet_z - Cast/Below Culet — на нём кончаются и ка
 
 Интерфейс: ключ сокета — панель + имя. Недостающие сокеты добавляются, порядок в панелях —
 как в SOCKETS, значения на модификаторах не меняются. Узлы пересобираются целиком.
-Помощник сборки B — из tools/gn_prongs_build.py.
+Помощник сборки B — из tools/nodes/gn_prongs_build.py.
 
 setup(cut, width, length) — объект "<Cut> Cast" с модификатором, камень-единица "Unit <Cut>"
 и прототип "Outline <Cut>" в коллекции My_Gem_Cast Utils. Места крапанов — таблица SITES.
@@ -58,8 +58,8 @@ from math import hypot, pi
 GROUP_NAME = "My_Gem_Cast"
 UTILS = "My_Gem_Cast Utils"
 REPO = os.path.expanduser("~/GitHub/BlenderJewelryAddons")
-PRONGS_PATH = os.path.join(REPO, "tools", "gn_prongs_build.py")
-ROUND_PATH = os.path.join(REPO, "tools", "gn_round_cast_build.py")   # клетка крапана
+PRONGS_PATH = os.path.join(REPO, "tools", "nodes", "gn_prongs_build.py")
+ROUND_PATH = os.path.join(REPO, "tools", "nodes", "gn_round_cast_build.py")   # клетка крапана
 OUTLINE_PATH = os.path.join(REPO, "jewel_tools", "gem_outline.py")
 GEMS_PATH = os.path.join(REPO, "parametric_gems", "__init__.py")
 

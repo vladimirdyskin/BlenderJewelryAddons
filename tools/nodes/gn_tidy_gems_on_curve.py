@@ -13,7 +13,7 @@
   Камни выводятся инстансом объекта SampleGem ради JewelCraft, а Set Material
   на инстансы не действует — материал камня задаётся на самом SampleGem.
 
-Запускать после tools/gn_exact_spacing_patch.py и tools/gn_prong_tilt_patch.py
+Запускать после tools/nodes/gn_exact_spacing_patch.py и tools/nodes/gn_prong_tilt_patch.py
 (они пересоздают свои узлы вне фреймов). Нужен открытый редактор нод с этой
 группой: размеры узлов Blender считает только при отрисовке.
 Идемпотентно.

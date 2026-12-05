@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tomllib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -19,7 +20,9 @@ def package(extension_name: str) -> Path:
     output = DIST / f"{manifest['id']}-{manifest['version']}.zip"
 
     with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
-        for path in sorted(source.rglob("*")):
+        # os.walk с followlinks: rglob не заходит в папки-симлинки (ruler_viewer)
+        paths = sorted(Path(d) / f for d, _, fs in os.walk(source, followlinks=True) for f in fs)
+        for path in paths:
             relative = path.relative_to(source)
             if not path.is_file():
                 continue

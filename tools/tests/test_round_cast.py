@@ -1,7 +1,7 @@
-"""My_Round_Cast (tools/gn_round_cast_build.py): сравнение с RoundWithProngs и замеры новой логики.
+"""My_Round_Cast (tools/nodes/gn_round_cast_build.py): сравнение с RoundWithProngs и замеры новой логики.
 
 Фоновый Blender на КОПИИ библиотеки (файл не сохраняется):
-  Blender --factory-startup --background --python tools/test_round_cast.py -- <копия MyAssets.blend> [--preview]
+  Blender --factory-startup --background --python tools/tests/test_round_cast.py -- <копия MyAssets.blend> [--preview]
   --preview  ещё и лист dist/previews/round_cast_sizes.png
 Код выхода 1 — проверка не прошла.
 
@@ -21,8 +21,8 @@ import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "tools" / "gn_round_cast_build.py"
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / "tools" / "nodes" / "gn_round_cast_build.py"
 PREVIEW = ROOT / "dist" / "previews" / "round_cast_sizes.png"
 REF = "RoundWithProngs"
 NEW = "Round Cast"

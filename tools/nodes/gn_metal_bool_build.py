@@ -27,7 +27,7 @@ import os
 import bpy
 
 REPO = os.path.expanduser("~/GitHub/BlenderJewelryAddons")
-STONE_PATH = os.path.join(REPO, "tools", "gn_stone_setting_build.py")
+STONE_PATH = os.path.join(REPO, "tools", "nodes", "gn_stone_setting_build.py")
 
 GROUP_NAME = "My_Metal_Bool"
 CATALOG_ID = "0d8c4291-31b6-4372-87df-d74166d6de54"     # MyAsset

@@ -1,8 +1,8 @@
 """
 Каст с крапанами из четырёх групп — модификаторы одного стека на одном объекте:
     My_Stone -> My_Stone_Prongs -> My_Stone_Cast -> My_Setting_Bool.
-Та же геометрия, что у монолитов My_Round_Cast (tools/gn_round_cast_build.py) и My_Gem_Cast
-(tools/gn_gem_cast_build.py), только для двух огранок: Round и Emerald.
+Та же геометрия, что у монолитов My_Round_Cast (tools/nodes/gn_round_cast_build.py) и My_Gem_Cast
+(tools/nodes/gn_gem_cast_build.py), только для двух огранок: Round и Emerald.
 
 Канал данных — атрибуты на инстансе камня (домен INSTANCE), как у связки My_Gems_Curve:
     gem_r (W/2, > 0 — это камень), gem_size (Width), gem_length, gem_cut (0 Round, 1 Emerald),
@@ -108,9 +108,9 @@ import os
 from math import pi, tan
 
 REPO = os.path.expanduser("~/GitHub/BlenderJewelryAddons")
-PRONGS_PATH = os.path.join(REPO, "tools", "gn_prongs_build.py")
-ROUND_PATH = os.path.join(REPO, "tools", "gn_round_cast_build.py")
-GEM_PATH = os.path.join(REPO, "tools", "gn_gem_cast_build.py")
+PRONGS_PATH = os.path.join(REPO, "tools", "nodes", "gn_prongs_build.py")
+ROUND_PATH = os.path.join(REPO, "tools", "nodes", "gn_round_cast_build.py")
+GEM_PATH = os.path.join(REPO, "tools", "nodes", "gn_gem_cast_build.py")
 OUTLINE_PATH = os.path.join(REPO, "jewel_tools", "gem_outline.py")
 
 STONE, PRONGS, CAST, BOOL = "My_Stone", "My_Stone_Prongs", "My_Stone_Cast", "My_Setting_Bool"

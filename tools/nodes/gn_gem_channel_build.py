@@ -5,7 +5,7 @@ Boolean по нему ставится отдельно: у катеров и п
 ничего не перекрывается (Manifold перекрытия внутри одного операнда не склеивает).
 
 Схема:
-    Камни по порядку и соседи — stone_rows() из tools/gn_gem_cutters_build.py.
+    Камни по порядку и соседи — stone_rows() из tools/nodes/gn_gem_cutters_build.py.
     Путь — Catmull-Rom через центры камней (+ Up * Z Offset), куски рвутся там, где зазор больше
     Max Gap; замкнутый ряд — замкнутый путь. На концах куска — точка за крайним камнем:
     ось X камня (gem_along) наружу от соседа, на Extend.
@@ -24,7 +24,7 @@ import importlib.util
 import os
 
 GROUP_NAME = "My_Gem_Channel"
-CUTTERS_PATH = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/gn_gem_cutters_build.py")
+CUTTERS_PATH = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/nodes/gn_gem_cutters_build.py")
 
 # (имя, тип, default, min, max, панель, subtype)
 SOCKETS = [

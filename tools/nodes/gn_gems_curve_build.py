@@ -2,7 +2,7 @@
 My_Gems_Curve — только камни по кривой, с зеркалом без дублей на оси.
 
 Модификатор вешается на кривую. Выход — инстансы камня Diam (для JewelCraft), больше ничего.
-Крапана ставит следующая в стеке группа My_Prongs (tools/gn_prongs_build.py).
+Крапана ставит следующая в стеке группа My_Prongs (tools/nodes/gn_prongs_build.py).
 
 Схема:
     Trim Curve / Offset Curve

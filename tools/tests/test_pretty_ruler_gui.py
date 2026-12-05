@@ -1,7 +1,7 @@
 # GUI-тест Pretty Ruler: Shift-линейка Measure -> Link to Geometry -> правка меша в Edit Mode;
 # затем линейка по Empty-картинке -> Calibrate. Скриншоты в <out_dir>. Только с окном и симуляцией событий:
 #   BLENDER_USER_RESOURCES=<tmp>/5.2 Blender --factory-startup --enable-event-simulate \
-#       --python tools/test_pretty_ruler_gui.py -- <out_dir>
+#       --python tools/tests/test_pretty_ruler_gui.py -- <out_dir>
 from __future__ import annotations
 
 import json
@@ -15,7 +15,7 @@ import bpy
 from bpy_extras import view3d_utils
 from mathutils import Vector
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import jewelry_suite
 from jewelry_suite import pretty_ruler as pr
 

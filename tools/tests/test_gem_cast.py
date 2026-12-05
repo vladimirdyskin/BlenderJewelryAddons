@@ -1,7 +1,7 @@
-"""My_Gem_Cast (tools/gn_gem_cast_build.py): замеры по вычисленному мешу.
+"""My_Gem_Cast (tools/nodes/gn_gem_cast_build.py): замеры по вычисленному мешу.
 
 Фоновый Blender, пустая сцена (файл не сохраняется):
-  Blender --factory-startup --background --python tools/test_gem_cast.py [-- --preview]
+  Blender --factory-startup --background --python tools/tests/test_gem_cast.py [-- --preview]
   --preview  ещё и лист dist/previews/gem_cast_cuts.png
 Код выхода 1 — проверка не прошла.
 
@@ -26,9 +26,9 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "tools" / "gn_gem_cast_build.py"
-ROUND_BUILD = ROOT / "tools" / "gn_round_cast_build.py"
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / "tools" / "nodes" / "gn_gem_cast_build.py"
+ROUND_BUILD = ROOT / "tools" / "nodes" / "gn_round_cast_build.py"
 PREVIEW = ROOT / "dist" / "previews" / "gem_cast_cuts.png"
 CASES = (("PEAR", 3.0, 5.0), ("PEAR", 6.0, 9.0), ("EMERALD", 4.0, 6.0), ("EMERALD", 7.0, 10.0),
          ("BAGUETTE", 2.0, 4.0), ("BAGUETTE", 3.0, 7.0))

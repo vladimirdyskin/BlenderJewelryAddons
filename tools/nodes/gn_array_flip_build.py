@@ -27,7 +27,7 @@ My Array Flip — линейный массив, в котором каждая 
 publish() фоновым Blender на самом MyAssets.blend, чтобы не трогать открытую сессию:
 
     BLENDER_USER_RESOURCES=<временная папка>/5.2 Blender --factory-startup --background \\
-        ".../AssetLibrary/MyAssets.blend" --python tools/gn_array_flip_build.py -- publish
+        ".../AssetLibrary/MyAssets.blend" --python tools/nodes/gn_array_flip_build.py -- publish
 """
 
 import os

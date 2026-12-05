@@ -7,13 +7,13 @@
     seat("Main")
 
 Глаголы не запекают меш: каждый добавляет модификатор группы из библиотеки (My_Stone, My_Stone_Prongs,
-My_Stone_Cast, My_Setting_Bool — tools/gn_stone_setting_build.py) и ставит входы, дальше всё правится
+My_Stone_Cast, My_Setting_Bool — tools/nodes/gn_stone_setting_build.py) и ставит входы, дальше всё правится
 ползунками. Повторный прогон программы меняет значения, второй модификатор / объект не появляется.
 Порядок модификаторов всегда Stone, Prongs, Cast, Bool, в каком порядке ни вызывать.
 
 **inputs — имена сокетов в snake_case (Set Cover -> set_cover, ø -> d, ° Z -> angle); углы в градусах,
 длины в мм. Записывается только переданное, остальное на модификаторе не трогается.
-Описание словаря для промпта — tools/jewel_api.md.
+Описание словаря для промпта — tools/jewel/jewel_api.md.
 
 Запуск: import или exec(open(path).read(), ns). Группы берутся из файла, нет — дописываются из
 библиотеки ассетов (поиск по Preferences -> File Paths -> Asset Libraries или use_library(path)).
@@ -31,7 +31,7 @@ STONE, PRONGS, CAST, BOOL = "My_Stone", "My_Stone_Prongs", "My_Stone_Cast", "My_
 ORDER = (STONE, PRONGS, CAST, BOOL)
 ALIASES = {"ø": "d", "° Z": "angle"}       # имена, которые snake_case не передаёт
 try:
-    REPO = Path(__file__).resolve().parent.parent
+    REPO = Path(__file__).resolve().parents[2]
 except NameError:                            # exec без __file__
     REPO = Path("~/GitHub/BlenderJewelryAddons").expanduser()
 

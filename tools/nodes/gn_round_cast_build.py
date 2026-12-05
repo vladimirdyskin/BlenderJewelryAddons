@@ -55,7 +55,7 @@ Subdivision = 0: голая клетка (крапана и стенка — о�
 Интерфейс: ключ сокета — панель + имя (Z Offset есть в Prongs и в Cast). Устаревшие (OBSOLETE)
 удаляются, недостающие добавляются, порядок в панелях — как в SOCKETS; значения остальных входов
 на модификаторах не меняются. Узлы пересобираются целиком. Помощник сборки B — из
-tools/gn_prongs_build.py.
+tools/nodes/gn_prongs_build.py.
 """
 
 import bpy
@@ -64,7 +64,7 @@ import os
 from math import pi, sqrt
 
 GROUP_NAME = "My_Round_Cast"
-PRONGS_PATH = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/gn_prongs_build.py")
+PRONGS_PATH = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/nodes/gn_prongs_build.py")
 
 # --- клетка крапана: из jewel_tools/gem_setting.py (не менять там — скопировано) ---
 K_PRISM = (11.0 / 12.0 + 2.0 * sqrt(2.0) / 3.0) * 0.5   # средний радиус ствола / полусторона

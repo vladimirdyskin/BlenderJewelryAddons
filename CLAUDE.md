@@ -22,8 +22,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 2. **ВСЕГДА сохраняй исходники.** Код, который гоняешь инлайн через
    `execute_blender_code`, живёт только в транскрипте и теряется. Сборку/правку
    графа дублируй в идемпотентный `.py` (комментарии на русском, print на английском).
-   Корень репозитория в git **не попадает** (см. «Репозиторий») — скрипт, который
-   нужен на всех Mac, клади в `tools/`.
+   Корень репозитория и `local/` в git **не попадают** (см. «Репозиторий»): сборщик GN-группы
+   клади в `tools/nodes/`, тест — в `tools/tests/`, разовый скрипт под заказ — в `local/orders/`.
 
 3. **MCP может отвалиться посреди серии вызовов** ("No such tool available", таймаут).
    Не гадать. Дождаться переподключения → ToolSearch
@@ -46,7 +46,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Старая папка `~/Documents/Blender/ClaudeHelp` (Mac mini) больше не используется.
 `.gitignore` — белый список: в git только `tools/`, `parametric_gems/`, `jewel_tools/`,
 `pretty_ruler_overlay/`, `jewelry_suite/`, `README.md`, `LICENSE.md`, `CLAUDE.md`.
-Скрипты в корне (`gn_*_build.py`, `inspect_*`, `*_live.py`), `dist/`, `AGENTS.md` — локальные, вне git.
+Вне git: `local/orders/` (скрипты под заказы), `local/old/` (старые разовые), `dist/`, `AGENTS.md`.
+`tools/`: `nodes/` сборщики GN, `jewel/` jewel.py, `tests/`, `dev/` отладка; в корне `tools/` — установка и упаковка.
+Карта «что для чего» — README.md (по-русски); при добавлении панели/группы обновлять его.
 
 - **Jewelry Suite** (extension, id `jewelry_suite`): папка `jewelry_suite/` собрана из
   относительных симлинков на модули `jewel_tools/`, `parametric_gems/`, `pretty_ruler_overlay/`.
@@ -70,7 +72,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Через MCP: `execute_blender_code` с `exec(open("<abs path>").read(), ns)` и вызовом `main()` /
   нужной функции из `ns`.
 - Вручную: Text Editor Blender → Run Script.
-- Тесты аддонов: `tools/test_*.py` (запуск в Blender).
+- Тесты аддонов: `tools/tests/test_*.py` (запуск в Blender).
 
 # Blender 5.2: грабли API (проверено эмпирически)
 
@@ -110,7 +112,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   `instance_object` становится сам инстансер, и JewelCraft (Gem Map, Design Report —
   `lib/asset.py` `iter_gems`, ищет `"gem"` у исходного объекта) камни не видит. Атрибуты чистить
   на точках до инстансов; Merge by Distance — только по мешу (Separate Components), как в
-  `z180_merge_mesh_only_patch.py` (корень, локально). Transform Geometry ссылку не ломает.
+  `local/orders/z180_merge_mesh_only_patch.py`. Transform Geometry ссылку не ломает.
   Так же ломают (замерено): Set Material на камне, Delete Geometry (внутри `LB_Switch Geometry` —
   для камня обычный Switch), модификатор `Smooth by Angle` после GN с камнями (Set Shade Smooth).
   Realize Instances — только на металл, камень присоединять после.
@@ -119,7 +121,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Menu Switch при пересборке** (`nodes.clear()` + новый узел) даёт пунктам меню новые внутренние
   id, а модификатор хранит id — режим на модификаторах сам меняется на другой. Значение
   (`md.properties.inputs.<id>.value` — строка с именем пункта) запоминать до пересборки и
-  возвращать после, как в `tools/gn_magen_david_build.py`.
+  возвращать после, как в `tools/nodes/gn_magen_david_build.py`.
 
 # Технические заметки по MCP
 
@@ -139,18 +141,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 # Сделанное в сценах
 
-- `tools/gn_exact_spacing_patch.py` — патч группы `My_Gems_On_Curve`: тумблер Exact Spacing
+- `tools/nodes/gn_exact_spacing_patch.py` — патч группы `My_Gems_On_Curve`: тумблер Exact Spacing
   (точный зазор, ряд центрируется), длина камня вдоль кривой по bbox X исходника
   (багеты), исправленная чётность точек (не теряется камень), слияние крайних крапанов
   у шва замкнутой кривой, исправленный Prong at End. Узлы патча с префиксом `ES `.
-- `tools/gn_prong_tilt_patch.py` — вход `Prong Tilt` в `My_Gems_On_Curve`: наклон крапанов
+- `tools/nodes/gn_prong_tilt_patch.py` — вход `Prong Tilt` в `My_Gems_On_Curve`: наклон крапанов
   к камням (+) / наружу (−) вокруг их origin; 2-Prong зеркально, 4-Prong к центру камня.
   Подгруппа `Prong Lean`, узлы `PT `. Заодно убран двойной Prong Scale XY в 4-Prong.
-- `tools/gn_tidy_gems_on_curve.py` — раскладка `My_Gems_On_Curve` по фреймам (новые `TD `),
+- `tools/nodes/gn_tidy_gems_on_curve.py` — раскладка `My_Gems_On_Curve` по фреймам (новые `TD `),
   удалён вход Stone Material (камни — инстансы `SampleGem` для JewelCraft, Set Material
   на инстансы не действует). Порядок перезапуска: Exact Spacing → Prong Tilt → Boolean → Tidy;
   Tidy нужен открытый редактор нод с группой (размеры узлов есть только после отрисовки).
-- `tools/gn_boolean_patch.py` — панель Boolean в `My_Gems_On_Curve`: `Boolean Object` вычитается
+- `tools/nodes/gn_boolean_patch.py` — панель Boolean в `My_Gems_On_Curve`: `Boolean Object` вычитается
   из крапанов и кастов после зеркала, камни не режутся и остаются инстансами. В меш уходят
   только задетые копии (сфера по Instance Bounds), остальные — инстансы (экспорт iJewel
   переиспользует их меш: 67 KB против 879 KB при Realize). Узлы `BO `. Решатель Exact +
@@ -169,7 +171,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   Скрипты пересобирают узлы целиком, сокеты только добавляют (новый вход встаёт в конец панели,
   значения на модификаторах не сбрасываются; убрать сокет — вручную, `ng.interface.remove`).
   Порядок прогонки: gems_curve → prongs → cutters → channel.
-  - `tools/gn_gems_curve_build.py` — `My_Gems_Curve` (+ подгруппа `Gems Curve Mirror`): только
+  - `tools/nodes/gn_gems_curve_build.py` — `My_Gems_Curve` (+ подгруппа `Gems Curve Mirror`): только
     камни по кривой, зеркало без дублей на оси (камень, пересекающий ось, один и стоит на оси).
     Auto Size: размер по радиусу точки кривой (Alt+S), Map Range `Curve R` → `Stone ø`,
     к ближайшему `Stone ø Step`. Раскладка в Repeat Zone: центр следующего = S + R + Spacing + r,
@@ -178,7 +180,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     `gem_size`, `gem_mirror` — по ним работают две другие группы; камнем считается инстанс
     с `gem_r` > 0 (у крапанов в том же стеке после Join `gem_*` = 0). Realize — только если
     дальше нет `My_Prongs`.
-  - `tools/gn_prongs_build.py` — `My_Prongs`, модификатор после `My_Gems_Curve` или на отдельном
+  - `tools/nodes/gn_prongs_build.py` — `My_Prongs`, модификатор после `My_Gems_Curve` или на отдельном
     объекте (вход `Stones` — кривая с камнями, перенос как в `My_Gem_Cutters`; `Show Stones`
     тогда пропускает только свою геометрию): крапана в зазорах (соседи — по `Max Gap`),
     `Prong at Start/End`. `Scale by Stone`: размеры и отступы заданы для
@@ -187,7 +189,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     по среднему двух (крапана зазора в одну линию). Оси крапана зеркальны относительно камня:
     +Y — от линии ряда наружу (по стороне Inner/Outer), +X — вдоль ряда от своего камня;
     где поворотом не выходит — Scale Y = −1 (несимметричный крапан отражается).
-  - `tools/gn_gem_cutters_build.py` — `My_Gem_Cutters` на отдельном объекте без меша
+  - `tools/nodes/gn_gem_cutters_build.py` — `My_Gem_Cutters` на отдельном объекте без меша
     (`setup(stones, gap_cutter, stone_cutter)`): камни берёт с объекта `Stones` через Object Info.
     `Gap Cutter` — в середине зазора (+ `Cutters at Ends`), `Stone Cutter` — с матрицей камня
     (`SampleCutter` подходит без подгонки). `gem_up`/`gem_along` — вектора в пространстве объекта
@@ -195,7 +197,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     `Transform` у Object Info Relative. Помощники сборки берёт из `gn_prongs_build.py`;
     камни с соседями (`stone_rows`) и перенос в свои координаты (`to_self_space`) — общие
     с `My_Gem_Channel`.
-  - `tools/gn_gem_channel_build.py` — `My_Gem_Channel` (`setup(stones, values=...)`): просвет —
+  - `tools/nodes/gn_gem_channel_build.py` — `My_Gem_Channel` (`setup(stones, values=...)`): просвет —
     сплошной замкнутый катер вдоль ряда. Путь Catmull-Rom через центры камней, куски рвутся по
     `Max Gap`, за крайними камнями — `Extend`; сечение — скруглённый прямоугольник `Width` × `Height`
     (`Round`), верх сечения по `gem_up`; `Scale by Stone` — всё × `gem_size`, плавно. X профиля у
@@ -210,27 +212,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   в коллекции `Metal`; вход `Cutter` модификатора — катер по матрице каждого камня, вычитается
   после union. Manifold по островам: кольцо из 260 частей за ~0.3 с (Exact — 13.6 с).
   STL пока вручную: выделить `Metal` → File → Export → STL.
-- `tools/gn_solidify_xy_build.py` — группа `Solidify XY`: толщина строго в плоскости XY
+- `tools/nodes/gn_solidify_xy_build.py` — группа `Solidify XY`: толщина строго в плоскости XY
   (Z не меняется), Thickness = реальная толщина по нормали.
-- `tools/gn_magen_david_build.py` — группа `My_Magen_David`: плоский Маген Давид в XY (луч по +Y),
+- `tools/nodes/gn_magen_david_build.py` — группа `My_Magen_David`: плоский Маген Давид в XY (луч по +Y),
   `Mode` Lines (два треугольника-рамки одним контуром) / Solid / Double Outline (две полосы вдоль
   края, `Offset` — зазор между ними). `Size` — диаметр по концам лучей, `Line Width` — по
   перпендикуляру (в Lines не больше Size/8). Сетка квадами: сектор 60° (Index Switch по индексу
   вершины) × 6 поворотов + Merge by Distance. Мастер-версия — ассет в `MyAssets.blend` (MyAsset).
-- `tools/gn_cube_ring_build.py` — группа `My_Cube_Ring`: кольцо из кубических сегментов с фасками
+- `tools/nodes/gn_cube_ring_build.py` — группа `My_Cube_Ring`: кольцо из кубических сегментов с фасками
   (как Chopard Ice Cube), ось по Y, один замкнутый меш без Boolean. Входы Inner Diameter, Thickness
   (до центра наружной грани), Square Size (= ширина), Count (0 — квадратная грань), Chamfer (45° по
   краям грани + V-канавки на боковинах; не больше 0.95 от min(полграни, полширины, толщины) —
   иначе сегменты касаются по линии). Труба Curve to Mesh, вершины по номеру столбца/строки
   (атрибуты `_cr_col`/`_cr_row` с пути и профиля): точки угла — пересечения плоскостей фасок,
   совпавшие вершины сливает Merge by Distance, все грани плоские. Мастер-версия — в `MyAssets.blend`.
-- `tools/gn_facet_ring_build.py` — группа `My_Facet_Ring`: гранёное обручальное кольцо (снаружи плоские
+- `tools/nodes/gn_facet_ring_build.py` — группа `My_Facet_Ring`: гранёное обручальное кольцо (снаружи плоские
   ромбы и треугольники, внутри цилиндр), ось по Y, один замкнутый меш без Boolean. Входы Inner Diameter,
   Thickness (до центра ромба), Width, Segment Size (длина ромба по окружности; число сегментов целое и
   не меньше, чем нужно, чтобы на краю осталось 0.15 Thickness металла). Боковины и цилиндр — Grid,
   ромбы и треугольники — многоугольники Mesh Circle, вершины формулой по индексу + Merge by Distance.
   Мастер-версия — ассет в `MyAssets.blend` (MyAsset), обновлять `publish()` из скрипта на этом файле.
-- `gn_instance_face_build.py` (корень, только локально) — графы «Instance Face» / «My Instance Face».
+- `local/old/gn_instance_face_build.py` — графы «Instance Face» / «My Instance Face» (в аддоне — кнопка Rebuild Instance Face).
 
 # Открытая задача: Gems List on Curve
 

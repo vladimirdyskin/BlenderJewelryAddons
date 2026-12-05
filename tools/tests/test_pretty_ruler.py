@@ -8,7 +8,7 @@ import bmesh
 import bpy
 from mathutils import Vector
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import jewelry_suite
 from jewelry_suite import pretty_ruler as pr
 

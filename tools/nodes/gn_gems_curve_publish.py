@@ -5,7 +5,7 @@
 Повторный запуск обновляет группы на месте. Запуск фоновым Blender, чтобы не трогать сессию:
 
     BLENDER_USER_RESOURCES=<временная папка>/5.2 Blender --factory-startup --background \\
-        ".../AssetLibrary/MyAssets.blend" --python tools/gn_gems_curve_publish.py
+        ".../AssetLibrary/MyAssets.blend" --python tools/nodes/gn_gems_curve_publish.py
 
 Оформление как у My_Gems_On_Curve: каталог MyAsset, is_modifier, fake user, входы Diam и Prongs
 по умолчанию указывают на SampleGem и SingleProng этого файла (Add Modifier дотянет их сам).

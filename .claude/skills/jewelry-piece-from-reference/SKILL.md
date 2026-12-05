@@ -38,9 +38,9 @@ MCP, поэтапно: показать, что собираешься сдел�
 
 ## 3. Сборка
 
-- **Камни, крапана, касты — на связке My_Stone** через `tools/jewel.py` (словарь в
-  `tools/jewel_api.md`). Не хватает возможности — дорабатывать ноду в
-  `tools/gn_stone_setting_build.py` и пересобирать группу в файле изделия; `MyAssets.blend` —
+- **Камни, крапана, касты — на связке My_Stone** через `tools/jewel/jewel.py` (словарь в
+  `tools/jewel/jewel_api.md`). Не хватает возможности — дорабатывать ноду в
+  `tools/nodes/gn_stone_setting_build.py` и пересобирать группу в файле изделия; `MyAssets.blend` —
   только после подтверждения.
 - **Камень своей формы** — панель Jewelry → Gem from Outline (`jewel_tools/param_gem.py`): камень
   строится из того же контура, что каст.

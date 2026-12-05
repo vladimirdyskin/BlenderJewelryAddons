@@ -1,8 +1,8 @@
-"""Стек My_Stone -> My_Stone_Prongs -> My_Stone_Cast -> My_Setting_Bool (tools/gn_stone_setting_build.py)
+"""Стек My_Stone -> My_Stone_Prongs -> My_Stone_Cast -> My_Setting_Bool (tools/nodes/gn_stone_setting_build.py)
 против монолитов My_Round_Cast и My_Gem_Cast.
 
 Фоновый Blender на КОПИИ библиотеки (файл не сохраняется):
-  Blender --factory-startup --background --python tools/test_stone_setting.py -- <копия MyAssets.blend> [--preview]
+  Blender --factory-startup --background --python tools/tests/test_stone_setting.py -- <копия MyAssets.blend> [--preview]
   --preview  ещё и лист dist/previews/stone_setting_split.png
 Код выхода 1 — проверка не прошла.
 
@@ -116,10 +116,10 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / "tools" / "gn_stone_setting_build.py"
-ROUND_BUILD = ROOT / "tools" / "gn_round_cast_build.py"
-GEM_BUILD = ROOT / "tools" / "gn_gem_cast_build.py"
+ROOT = Path(__file__).resolve().parents[2]
+BUILD = ROOT / "tools" / "nodes" / "gn_stone_setting_build.py"
+ROUND_BUILD = ROOT / "tools" / "nodes" / "gn_round_cast_build.py"
+GEM_BUILD = ROOT / "tools" / "nodes" / "gn_gem_cast_build.py"
 PREVIEW = ROOT / "dist" / "previews" / "stone_setting_split.png"
 PREVIEW_BEZEL = ROOT / "dist" / "previews" / "stone_setting_bezel.png"
 PREVIEW_CLAW = ROOT / "dist" / "previews" / "stone_setting_claw.png"

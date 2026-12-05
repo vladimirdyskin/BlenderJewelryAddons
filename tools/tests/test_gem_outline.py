@@ -3,7 +3,7 @@
 """Петля рундиста (jewel_tools/gem_outline.py) против настоящего SubD Blender.
 
 Фоновый Blender:
-  Blender --factory-startup --background --python tools/test_gem_outline.py [-- --preview | --table]
+  Blender --factory-startup --background --python tools/tests/test_gem_outline.py [-- --preview | --table]
   --preview  ещё и лист dist/previews/gem_outline_sheet.png
   --table    пересчитать gem_outline.CUT_LOOPS по шаблонам gems.blend и напечатать (без проверки)
 Код выхода 1 — проверка не прошла.
@@ -18,7 +18,7 @@ import traceback
 
 import bpy
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from jewelry_suite import gem_outline as go, gems  # gems — parametric_gems
 

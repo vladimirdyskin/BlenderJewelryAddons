@@ -6,7 +6,7 @@
 MyAssets.blend (MCP / Text Editor) или фоновым Blender на этом файле:
 
     BLENDER_USER_RESOURCES=<временная папка>/5.2 Blender --factory-startup --background \\
-        ".../AssetLibrary/MyAssets.blend" --python tools/gn_stone_setting_publish.py
+        ".../AssetLibrary/MyAssets.blend" --python tools/nodes/gn_stone_setting_publish.py
 
 Камни по умолчанию встроены в My_Stone (RWPRound и Unit Emerald в узле, Diam пуст — камень по Cut):
 с ассетом они приходят в файл сами, без коллекции. Объект по умолчанию на сокете интерфейса в 5.2

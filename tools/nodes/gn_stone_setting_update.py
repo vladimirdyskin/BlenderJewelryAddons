@@ -22,7 +22,7 @@ import re
 
 import bpy
 
-BUILDER = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/gn_stone_setting_build.py")
+BUILDER = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/nodes/gn_stone_setting_build.py")
 BUILD = {"My_Stone": "build_stone", "My_Stone_Prongs": "build_prongs", "My_Stone_Cast": "build_cast", "My_Stone_Cutter": "build_cutter",
          "My_Setting_Bool": "build_bool"}
 KEEP = "__keep__"
