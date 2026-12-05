@@ -1,7 +1,7 @@
 """Предпросмотр в открытом Blender: ортогональные кадры workbench с временной камеры.
 
-Сцена пользователя не меняется: камера удаляется, настройки рендера возвращаются. Скрытое во вьюпорте
-и картинки-подложки (Empty типа Image) в кадр не попадают.
+Сцена пользователя не меняется: камера удаляется, настройки рендера возвращаются. Невидимое во вьюпорте
+(скрытые объекты и объекты скрытых коллекций) и картинки-подложки (Empty типа Image) в кадр не попадают.
 
     ns = {}; exec(open(путь).read(), ns)
     ns["preview"]("/tmp/piece", views=("front", "side"), center=(0, 0, -1), size=17, up=(0, -1, 0))
@@ -9,6 +9,7 @@
 
 Камни связки My_Stone лежат площадкой по +Z, поэтому «front» — взгляд с +Z. up — что в кадре вверху
 (для груши остриём по -Y: up=(0, -1, 0)). size — сторона кадра в мм, она же масштаб для compare.py.
+collection — имя коллекции: в кадр идут только её объекты (несколько изделий в одном файле стоят друг на друге).
 Всегда смотреть не только front / back: стыки и низ деталей видны только в side и q34.
 """
 import bpy
@@ -17,7 +18,8 @@ from mathutils import Matrix, Vector
 VIEWS = {"front": (0, 0, 1), "back": (0, 0, -1), "side": (1, 0, 0), "q34": (0.75, 0.25, 0.6), "q34_left": (-0.75, 0.25, 0.6)}
 
 
-def preview(out, views=("front", "back", "side", "q34"), center=(0, 0, 0), size=20.0, res=900, up=(0, 1, 0)):
+def preview(out, views=("front", "back", "side", "q34"), center=(0, 0, 0), size=20.0, res=900, up=(0, 1, 0),
+            collection=None):
     sc = bpy.context.scene
     r, d = sc.render, sc.display.shading
     keep = (r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath, sc.camera,
@@ -29,8 +31,15 @@ def preview(out, views=("front", "back", "side", "q34"), center=(0, 0, 0), size=
     r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage = "BLENDER_WORKBENCH", res, res, 100
     r.image_settings.file_format = "PNG"
     d.light, d.color_type, d.show_cavity = "MATCAP", "SINGLE", True
+    # visible_get, а не hide_get: объект в скрытой коллекции сам «не скрыт», но во вьюпорте его нет
+    only = set(bpy.data.collections[collection].all_objects) if collection else None
+    # с collection: её объекты рендерятся, даже если коллекция скрыта во вьюпорте (изделия в одном файле
+    # стоят друг на друге, видна обычно одна); скрытые поштучно (резаки) — нет
+    def unseen(o):
+        return o.hide_get() if only is not None else not o.visible_get()
     hidden = [o for o in sc.objects if not o.hide_render
-              and (o.hide_get() or (o.type == "EMPTY" and o.empty_display_type == "IMAGE"))]
+              and (unseen(o) or (o.type == "EMPTY" and o.empty_display_type == "IMAGE")
+                   or (only is not None and o not in only))]
     for o in hidden:
         o.hide_render = True
     files = []

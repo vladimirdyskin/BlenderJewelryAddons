@@ -9,6 +9,11 @@
 1. Round против My_Round_Cast (RWPRound, Cutter), те же значения: ø 1..6.5, BoolCutter, Set; Count 6,
    Tilt 0.14. Поверхность — вершины + центры треугольников одной сетки до BVH другой и обратно
    (триангуляция bmesh BEAUTY у обеих, см. evaluate).
+   Низ крапана у стека плоский, вровень с низом каста (Flat Foot), у монолита — торец поперёк наклонной оси,
+   поэтому образцов два: монолит и он же с крапаном стека (flat_foot_ref: клетка на ø tan|Tilt| ниже, срез на
+   flat_z = калетта - Below Culet). Точки стека — до ближайшего из двух (TOL), точки монолита — до стека
+   (TOL + ø tan|Tilt|: настолько расходится низ), низ стека на flat_z (TOL). Замер: крапан стека против
+   крапана flat_foot_ref 5e-5 мм, каст против каста монолита 4e-5 мм; Tilt 0 — сетки совпадают.
    Set + BoolCutter выкл: стек режет оболочкой камня и каст — сравниваются только крапана, у стека
    ещё проверка «нет вершин металла в камне».
 2. Emerald против My_Gem_Cast (EMERALD, места по умолчанию, авто-катер) 4 x 6 и 7 x 10, та же матрица.
@@ -16,7 +21,8 @@
 4. Камень — инстанс Diam с "gem"; ShowStone выкл — инстанса камня нет, металл тот же; носитель.
    Diam пуст — встроенный камень по Cut (RWPRound / Unit Emerald): инстанс и металл те же, что с ним в Diam.
    Stone Material: пуст — камень остаётся инстансом Diam; задан — материал на камне, металл тот же.
-5. Общий булеан: объект и коллекция из двух пересекающихся кубов при любом BoolCutter.
+5. Общий булеан: объект и коллекция из двух пересекающихся кубов при любом BoolCutter. Кубы стоят в мировых
+   координатах, BoolObject — Relative: объект теста свой, в начале координат («Round Setting» библиотеки сдвинут).
 6. Stones: крапана и каст на втором объекте (сдвинут, повёрнут) = геометрия стека в мировых координатах.
 7. Пересборка не меняет значения модификаторов (и меню Cut, Type, Tip).
 8. Глухой каст (Type Bezel, без крапанов): Round 2 и 6.5, Emerald 4 x 6 и 7 x 10, Set выкл/вкл —
@@ -93,6 +99,9 @@
    TILT_CROSS_OK пар пересекающихся несоседних треугольников (касания на швах булеанов посадки и прорези — были и
    до предела); полный стек замкнут. Сердце при Cast Thickness 0.8 и Below Culet 1.0 (отступ внутрь 55 %
    полуширины) ещё выворачивается — вне раздела.
+21. Наборы мест по Count (SITE_SETS): Marquise 4 x 8, Count 2 / 4 / 6 — 2 крапана на остриях, 4 на дугах, все 6;
+   Count 1, 3, 5, 9 — ближайший набор (поровну — меньший); Oval — 4 при любом Count. Остальные разделы
+   у огранки с наборами проверяют полный набор (stack_defaults ставит Count = наибольший).
 Разделы 1-16 идут с Edge Round 0 (stack_defaults): там проверяются точные размеры конструкции.
 """
 
@@ -267,16 +276,6 @@ def prongs_only(mesh, width):
             [tri_face[j] for j in sel], [tri_verts[j] for j in sel], verts)
 
 
-def prong_dist(a, b, width):
-    pa, pb = prongs_only(a, width), prongs_only(b, width)
-    out = 0.0
-    for ma, mb in ((pa, pb), (pb, pa)):
-        bvh = BVHTree.FromPolygons(mb[6], mb[5])
-        for p in ma[0] + ma[2]:
-            out = max(out, bvh.find_nearest(p)[3])
-    return out
-
-
 def inside_stone(verts, diam, w, ln):
     """Вершины металла глубже 1e-3 * W внутри камня. Знак по нормали ближайшей грани у острого угла камня
     (Triangle, Trillion) ошибается снаружи — кандидат подтверждается чётностью пересечений луча."""
@@ -312,8 +311,8 @@ def outside(bvh, p):
 
 
 def stack_defaults(ob, ss):
-    for group, sockets in ss["SOCKETS"].items():
-        for name, _t, default, _a, _b, panel, _s in sockets:
+    for group in ss["ORDER"]:                    # группы стека на объекте; катер (тоже в SOCKETS) — отдельный объект
+        for name, _t, default, _a, _b, panel, _s in ss["SOCKETS"][group]:
             if default is not None and name not in ("Width", "Length"):
                 put(ob, group, (panel, name), default)
     put(ob, "My_Setting_Bool", ("Bool", "BoolObject"), None)
@@ -325,6 +324,10 @@ def stack_defaults(ob, ss):
     put(ob, "My_Stone_Cast", ("Basket", "Rail Shape"), "Round")
     # точные размеры конструкции (разделы 1-16) проверяются на острых рёбрах; скругление — разделы 17, 18
     put(ob, "My_Stone", ("Setting", "Edge Round"), 0.0)
+    # огранка с наборами мест (раздел 21): остальные разделы проверяют полный набор
+    sets = ss["SITE_SETS"].get(str(get(ob, "My_Stone", (None, "Cut"))).upper())
+    if sets:
+        put(ob, "My_Stone_Prongs", ("Prongs", "Count"), max(sets))
 
 
 def mono_defaults(ob, ns, group):
@@ -335,11 +338,43 @@ def mono_defaults(ob, ns, group):
     put(ob, group, ("Bool", "BoolCollection"), None)
 
 
-def row(tag, dist, note, closed, errors, ok_dist=True):
+def row(tag, dist, back, back_tol, foot, note, closed, errors):
     ok, nsh = closed
-    print("%-30s %.5f  %-24s %s (%d)" % (tag, dist, note, ok, nsh))
-    if not ok_dist or dist > TOL:
+    print("%-30s %.5f  %.5f  %+.5f  %-24s %s (%d)" % (tag, dist, back, foot, note, ok, nsh))
+    if dist > TOL:
         errors.append("%s: surface %.5f > %.3f" % (tag, dist, TOL))
+    if back > back_tol:
+        errors.append("%s: monolith is %.5f from the stack > %.4f" % (tag, back, back_tol))
+    if abs(foot) > TOL:
+        errors.append("%s: bottom %+.5f from the flat foot plane" % (tag, foot))
+
+
+def flat_foot_ref(ref, ref_group, drop, flat_z):
+    """Монолит с крапаном стека: клетка крапана на drop ниже (Below Culet + drop), всё, что ниже flat_z, поднято
+    на неё — так низ крапана строит My_Stone_Prongs (Flat Foot). Каст у этой сетки на drop длиннее: она —
+    образец только для крапанов."""
+    key = ("Cast", "Below Culet")
+    below = get(ref, ref_group, key)
+    put(ref, ref_group, key, below + drop)
+    verts, faces, _tris, attrs, tri_face, tri_verts = evaluate(ref)
+    put(ref, ref_group, key, below)
+    verts = [Vector((v.x, v.y, max(v.z, flat_z))) for v in verts]
+    tris = [(verts[a] + verts[b] + verts[c]) / 3.0 for a, b, c in tri_verts]
+    return verts, faces, tris, attrs, tri_face, tri_verts
+
+
+def foot_dist(a, r, low):
+    """Стек a против монолита r и монолита с крапаном стека low (flat_foot_ref). -> (вперёд, назад):
+    вперёд — точки стека до ближайшей из двух сеток (каст и посадка — на r, крапан — на low),
+    назад — точки r до стека. Сетки — запись evaluate или prongs_only."""
+    def bvh(m):
+        return BVHTree.FromPolygons(m[6] if len(m) > 6 else m[0], m[5])
+    if not (a[5] and r[5] and low[5]):
+        return 9.0, 9.0
+    ba, br, bl = bvh(a), bvh(r), bvh(low)
+    fwd = max(min(br.find_nearest(p)[3], bl.find_nearest(p)[3]) for p in a[0] + a[2])
+    back = max(ba.find_nearest(p)[3] for p in r[0] + r[2])
+    return fwd, back
 
 
 # --- 1, 2: сравнение с монолитами ------------------------------------------------------------------
@@ -350,24 +385,32 @@ def compare_case(errors, tag, stack, ref, ref_group, set_on, bc, w, ln, diam):
     put(stack, "My_Setting_Bool", ("Bool", "BoolCutter"), bc)
     put(stack, "My_Stone", ("Setting", "Set"), set_on)
     a, r = evaluate(stack), evaluate(ref)
+    # низ крапана: у стека плоский на flat_z, у монолита — торец поперёк наклонной оси (см. раздел 1 в шапке)
+    drop = get(stack, "My_Stone_Prongs", ("Prongs", "ø")) * tan(abs(get(stack, "My_Stone", ("Setting", "Tilt"))))
+    flat_z = min(v.co.z for v in diam.data.vertices) * w - get(stack, "My_Stone", ("Setting", "Below Culet"))
+    low = flat_foot_ref(ref, ref_group, drop, flat_z)
+    foot = min(v.z for v in a[0]) - flat_z
     closed = closed_outward(a[0], a[1])
     tag = "%s bc %s set %s" % (tag, "on " if bc else "off", "on " if set_on else "off")
     if set_on and not bc:
-        dist = prong_dist(a, r, w)
+        dist, back = foot_dist(*(prongs_only(m, w) for m in (a, r, low)))
         inside = inside_stone(a[0], diam, w, ln)
-        row(tag, dist, "prongs only, in stone %d" % inside, closed, errors)
+        row(tag, dist, back, TOL + drop, foot, "prongs only, in stone %d" % inside, closed, errors)
         if inside:
             errors.append("%s: %d metal vertices inside the stone" % (tag, inside))
     else:
-        row(tag, surface_dist(a, r), "", closed, errors)
+        dist, back = foot_dist(a, r, low)
+        row(tag, dist, back, TOL + drop, foot, "", closed, errors)
     if bc and closed != (True, 1):
         errors.append("%s: closed %s, %d shells" % (tag, closed[0], closed[1]))
 
 
 def check_round(errors, ss, rns, diam, cutter):
     ref = rns["setup"]("Ref Round Cast", diam=diam, cutter=cutter)
-    stack = ss["setup"]("Round", diam=diam, cutter=cutter)
-    print("case                           surface  note                     closed (shells)")
+    # свой объект в начале координат: «Round Setting» библиотеки стоит в (4, -6, 0), а раздел 5 ставит кубы
+    # в мировых координатах
+    stack = ss["setup"]("Round", diam=diam, cutter=cutter, name="Test Round Setting")
+    print("case                           surface  mono->   foot      note                     closed (shells)")
     for D in ROUND_SIZES:
         stack_defaults(stack, ss)
         mono_defaults(ref, rns, "My_Round_Cast")
@@ -1187,9 +1230,11 @@ def outline_sites(proto, w, ln):
     _loop, dense = outline_loop_dense(proto, w, ln)
     me = proto.data
     linked = {i for e in me.edges for i in e.vertices}
+    tag = me.attributes.get("site_n")              # наборы мест по Count: берётся полный (наибольшее число)
+    full = max(d.value for d in tag.data) if tag else 0
     out = []
     for v in me.vertices:
-        if v.index in linked:
+        if v.index in linked or (tag and tag.data[v.index].value != full):
             continue
         x, y = v.co.x * w, v.co.y * ln
         _x, _y, tx, ty = min(dense, key=lambda q: (q[0] - x) ** 2 + (q[1] - y) ** 2)
@@ -1611,8 +1656,6 @@ KNOWN = {
                           "lower ring under the slot (one shell with Intersection 35% or Tilt 0)",
     ("Triangle", "basket"): "60° tips: same as wall — the lower rail corner recedes past the tip prong "
                             "(one shell with Intersection 35% or Tilt 0)",
-    ("Triangle", "claw set"): "60° tips: same as wall — the claw leg misses the lower ring under the slot by about "
-                              "0.01 mm (one shell with Intersection 30%; the pre-arc claw reached it by the same margin)",
     ("Heart", "bezel off"): "concave notch: the seat cutters are convex hulls of the stone (auto cutter, Set hull — "
                             "as My_Gem_Cast) and bridge the notch, cutting the bezel wall there (uncut cage: wall "
                             "+0.003 at the notch)",
@@ -1620,11 +1663,13 @@ KNOWN = {
 }
 
 
-def cut_size(gems, cut):
-    """Пропорции огранки base_width x base_length, длинная сторона ALL_LONG."""
-    spec = gems._CUT_SPECS[cut.upper()]
-    k = ALL_LONG / max(spec.base_width, spec.base_length)
-    return spec.base_width * k, spec.base_length * k
+def cut_size(gems, cut, ss):
+    """Пропорции огранки base_width x base_length, длинная сторона ALL_LONG. Taper — огранка без шаблона
+    parametric_gems: пропорции TAPER_SIZE сборщика."""
+    spec = gems._CUT_SPECS.get(cut.upper())
+    bw, bl = (spec.base_width, spec.base_length) if spec else ss["TAPER_SIZE"]
+    k = ALL_LONG / max(bw, bl)
+    return bw * k, bl * k
 
 
 def rule_count(ss, cut):
@@ -1714,7 +1759,7 @@ def check_all_cuts(errors, ss):
     gems = ss["mods"]()[2].load_module("gem_cast_gems", ss["mods"]()[2].GEMS_PATH)
     print("all-cuts case            closed in  checks")
     for cut in ss["CUTS"][4:]:
-        w, ln = cut_size(gems, cut)
+        w, ln = cut_size(gems, cut, ss)
         ob = ss["setup"](cut, w, ln, name="All %s" % cut)
         unit = get(ob, "My_Stone", (None, "Diam")) or bpy.data.objects["Unit " + cut]
         proto = bpy.data.objects["Outline " + cut]
@@ -1733,7 +1778,7 @@ def render_all_cuts(ss, path, title, vals, prongs=True):
     gems = ss["mods"]()[2].load_module("gem_cast_gems", ss["mods"]()[2].GEMS_PATH)
     cells = []
     for i, cut in enumerate(ss["CUTS"]):
-        w, ln = cut_size(gems, cut)
+        w, ln = cut_size(gems, cut, ss)
         ob = bpy.data.objects.get("All %s" % cut) or ss["setup"](cut, w, ln, name="All %s" % cut)
         stack_defaults(ob, ss)
         put(ob, "My_Stone_Prongs", ("Prongs", "ø"), ALL_DIA)
@@ -2291,7 +2336,7 @@ def check_cast_round(errors, ss):
     worst = {"out": (0.0, ""), "cut": (0.0, ""), "lip": (0.0, "")}
     print("cast round case            shells at 0 / 0.08 / 0.3   outside   cut-back")
     for cut in ss["CUTS"]:
-        w, ln = cut_size(gems, cut)
+        w, ln = cut_size(gems, cut, ss)
         ob = ss["setup"](cut, w, ln, name="All %s" % cut)
         unit = get(ob, "My_Stone", (None, "Diam")) or ss["builtin_stone"](cut.upper())
         outline, _zg = girdle_outline(unit, w, ln)
@@ -2444,13 +2489,39 @@ def self_crossings(mesh):
 TILT_CROSS_OK = 10
 
 
+def check_site_sets(errors, ss):
+    """Раздел 21: Count выбирает набор мест контура (маркиз: 2 — острия, 4 — на дугах, 6 — все)."""
+    print("site sets case           prongs  tips")
+    for cut, w, ln, cases in (("Marquise", 4.0, 8.0, ((2, 2, 2), (4, 4, 0), (6, 6, 2), (1, 2, 2), (3, 2, 2), (5, 4, 0),
+                                                     (9, 6, 2))),
+                              ("Oval", 4.0, 6.0, ((2, 4, None), (4, 4, None), (6, 4, None)))):
+        ob = ss["setup"](cut, w, ln, name="Sets %s" % cut)
+        stack_defaults(ob, ss)
+        md = mod(ob, "My_Setting_Bool")
+        for count, want, want_tips in cases:
+            put(ob, "My_Stone_Prongs", ("Prongs", "Count"), count)
+            md.show_viewport = False
+            verts, faces = evaluate(ob)[:2]
+            md.show_viewport = True
+            parts = [p for p in shell_ids(faces, len(verts)) if max(verts[i].z for k in p for i in faces[k]) > 0.01]
+            # крапан на острие — его оболочка на оси Y
+            tips = 0
+            for part in parts:
+                ids = {i for k in part for i in faces[k]}
+                tips += abs(sum(verts[i].x for i in ids) / len(ids)) < 0.05 * w
+            ok = len(parts) == want and (want_tips is None or tips == want_tips)
+            print("  %-10s count %d       %d       %d  %s" % (cut, count, len(parts), tips, "ok" if ok else "FAIL"))
+            if not ok:
+                errors.append("site sets %s count %d: %d prongs (%d on tips), want %d" % (cut, count, len(parts), tips, want))
+
+
 def check_tilt_limit(errors, ss):
     """Раздел 20: Tilt 15° и толстая стенка — срезы углов и скругления не выворачиваются (предел сужения)."""
     gems = ss["mods"]()[2].load_module("gem_cast_gems", ss["mods"]()[2].GEMS_PATH)
     print("tilt limit case                    crossings (Edge Round 0 / 0.08)  full stack")
     worst = 0
     for cut in ss["CUTS"]:
-        w, ln = cut_size(gems, cut)
+        w, ln = cut_size(gems, cut, ss)
         ob = ss["setup"](cut, w, ln, name="All %s" % cut)
         hide = [mod(ob, g) for g in ("My_Stone_Prongs", "My_Setting_Bool")]
         for kind, shape in CAST_ROUND_TYPES:
@@ -2672,6 +2743,7 @@ def main():
     check_cast_round(errors, ss)
     check_height(errors, ss, cutter)
     check_tilt_limit(errors, ss)
+    check_site_sets(errors, ss)
     print("nodes: %s" % ", ".join("%s %d" % (g, len(groups[g].nodes)) for g in ss["ORDER"]))
     if "--preview" in args:
         render_sheet(ss, round_ob, em_ob)

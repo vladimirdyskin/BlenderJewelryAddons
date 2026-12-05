@@ -133,6 +133,11 @@ RULES = {"ROUND": ("diag",), "OVAL": ("diag",), "CUSHION": ("diag",),
          "TRILLION": ("tips", 3), "TRIANGLE": ("tips", 3), "TRILLIANT": ("tips", 3),
          "EMERALD": ("cuts",), "ASSCHER": ("cuts",), "RADIANT": ("cuts",), "FLANDERS": ("cuts",), "OCTAGON": ("cuts",),
          "TAPER": ("corners",)}
+# наборы мест по числу крапанов (вход Count у My_Stone_Prongs): число -> номера мест правила RULES. У контура
+# с наборами места каждого набора — свои вершины с атрибутом site_n = число набора (повторы положений —
+# в разных наборах); Count берёт набор с ближайшим числом, поровну — меньший. Огранка без наборов — крапан
+# на каждом месте, Count не действует. Маркиз: 2 — острия, 4 — на дугах, 6 — все
+SITE_SETS = {"MARQUISE": {2: (0, 3), 4: (1, 2, 4, 5), 6: (0, 1, 2, 3, 4, 5)}}
 # Taper — трапеция ступенчатой огранки: основания вдоль Y (длинное на x = -W/2, короткое на x = +W/2),
 # TAPER_RATIO — короткое основание / длинное; пропорции ширина : длина — TAPER_SIZE (как камень Taper Владимира)
 TAPER_RATIO = 0.735
@@ -240,6 +245,7 @@ BOOL_SOCKETS = [
     ("BoolCollection", "NodeSocketCollection", None, None, None, "Bool", None),
 ]
 CUTTER = "My_Stone_Cutter"
+SEAT_IN = 0.002     # мм: при конусе под рундистом (Hole Top > 0) копия камня в посадке уже трубы на столько
 # катер на отдельном объекте (вход Stones — объект со стеком My_Stone, Stones Collection — коллекция таких
 # объектов: катеры всех камней сразу), все размеры в мм
 CUTTER_SOCKETS = [
@@ -251,9 +257,11 @@ CUTTER_SOCKETS = [
     ("Handle", "NodeSocketBool", True, None, None, "Handle", None),
     ("Handle Top", "NodeSocketFloat", 1.0, 0.0, None, "Handle", None),
     ("Handle Offset", "NodeSocketFloat", 0.0, None, None, "Handle", None),
+    ("Handle Bottom", "NodeSocketFloat", 0.0, 0.0, None, "Handle", None),
     ("Seat Depth", "NodeSocketFloat", 0.0, 0.0, None, "Seat", None),
     ("Hole", "NodeSocketBool", True, None, None, "Hole", None),
     ("Hole Size", "NodeSocketFloat", 50.0, 1.0, 100.0, "Hole", "PERCENTAGE"),
+    ("Hole Top", "NodeSocketFloat", 0.0, 0.0, None, "Hole", None),
     ("Hole Bottom", "NodeSocketFloat", 1.0, 0.0, None, "Hole", None),
 ]
 SOCKETS = {STONE: STONE_SOCKETS, PRONGS: PRONGS_SOCKETS, CAST: CAST_SOCKETS, BOOL: BOOL_SOCKETS,
@@ -678,6 +686,19 @@ def outline_mesh(b, geo, w, ln, x, y):
     return real.outputs["Geometry"], found
 
 
+def site_pick(b, mesh, count, x, y):
+    """Выбор мест крапанов контура (поле на вершинах mesh): вершины без рёбер; у контура с наборами мест
+    (атрибут site_n, см. SITE_SETS) — набор с числом, ближайшим к count (поровну — меньший); без атрибута
+    (site_n = 0 у всех) — все места."""
+    lone = icmp(b, "EQUAL", b.node("GeometryNodeInputMeshVertexNeighbors", x, y).outputs["Vertex Count"], 0, x + 200, y)
+    cost = b.math("ABSOLUTE", b.math("SUBTRACT", attr(b, "site_n", "FLOAT", x, y - 200),
+                                     b.math("SUBTRACT", count, 0.25, x, y - 350), x + 200, y - 200),
+                  None, x + 400, y - 200)
+    best = stat(b, mesh, cost, lone, "POINT", "Min", x + 600, y - 200)
+    return b.boolean("AND", lone, b.cmp("LESS_EQUAL", cost, b.math("ADD", best, 0.01, x + 800, y - 200),
+                                        x + 1000, y - 200), x + 1200, y)
+
+
 def outline_loop(b, base, x0, y0):
     """Петля, предел и вынос — рамки Loop / Limit Curve / Loop Offset из My_Gem_Cast (gn_gem_cast_build.py,
     там же из gem_setting.py), перенесены как есть. -> {loop: кривая против часовой, pos, sharp (поле
@@ -963,6 +984,37 @@ def site_points(cut, loop):
     return [(dense[i % n][0] / w, dense[i % n][1] / ln) for i in pick]
 
 
+def site_sets(obj, cut):
+    """Наборы мест SITE_SETS в контуре огранки. Контур без атрибута site_n (места правила RULES по одному)
+    дополняется на месте: положения мест сохраняются (могли быть поправлены руками), места меньших наборов —
+    новые вершины в тех же точках. Число мест не как у правила — контур не трогается."""
+    sets = SITE_SETS.get(cut)
+    me = obj.data
+    if not sets or "site_n" in me.attributes:
+        return obj
+    linked = {i for e in me.edges for i in e.vertices}
+    lone = [v.index for v in me.vertices if v.index not in linked]
+    full = max(sets)
+    if len(lone) != len(sets[full]):
+        print("Outline '%s': %d sites, rule gives %d - site sets not added" % (obj.name, len(lone), len(sets[full])))
+        return obj
+    co = [me.vertices[i].co.copy() for i in lone]
+    extra = [(n, co[k]) for n in sorted(sets) if n != full for k in sets[n]]
+    start = len(me.vertices)
+    me.vertices.add(len(extra))
+    for i, (_n, c) in enumerate(extra):
+        me.vertices[start + i].co = c
+    values = [0] * len(me.vertices)
+    for i in lone:
+        values[i] = full
+    for i, (n, _c) in enumerate(extra):
+        values[start + i] = n
+    me.attributes.new("site_n", "INT", "POINT").data.foreach_set("value", values)
+    me.update()
+    print("Outline '%s': site sets %s" % (obj.name, ", ".join(str(n) for n in sorted(sets))))
+    return obj
+
+
 def builtin_outline(cut, force=False):
     """Встроенный контур огранки 'Outline <Cut>' (формат outline_proto монолита My_Gem_Cast: петля рундиста
     рёбрами + атрибут corner, места крапанов — вершины без рёбер, единичные координаты). Уже есть — не
@@ -976,7 +1028,7 @@ def builtin_outline(cut, force=False):
     name = "Outline %s" % cut.title()
     obj = bpy.data.objects.get(name)
     if obj is not None:
-        return obj
+        return site_sets(obj, cut)
     go = load_module("gem_outline_ref", OUTLINE_PATH)
     loop = go.gem_loop(builtin_stone(cut))
     sites = site_points(cut, loop)
@@ -989,7 +1041,7 @@ def builtin_outline(cut, force=False):
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     gc.utils_collection().objects.link(obj)
-    return obj
+    return site_sets(obj, cut)
 
 
 def by_cut(b, cut, objs, x, y):
@@ -1490,6 +1542,10 @@ def build_v(b, sites, loop, sharp, v_on, path, d_inter, vt, vl, bottom_z, dome_z
 def build_prongs():
     _pr, rc, _gc = mods()
     kept, had_tip = menu_values(bpy.data.node_groups.get(PRONGS), "Tip")
+    for cut in SITE_SETS:                       # контуры этого файла (и их копии .001) без наборов мест — дополнить
+        for outline in [o for o in bpy.data.objects
+                        if o.type == "MESH" and o.name.split(".")[0] == "Outline %s" % cut.title()]:
+            site_sets(outline, cut)
     ng, b, gi = begin(PRONGS)
     move_first(ng, "Tip")
     src, use_obj = stone_source(b, gi, -200, 2400)
@@ -1499,14 +1555,14 @@ def build_prongs():
     tilt = v["set_tilt"]
 
     # огранка по контуру: крапан на каждом месте контура (вершина без рёбер), ось на site + n * reach,
-    # n — наружная нормаль предела петли в ближайшей точке (как My_Gem_Cast); Count и ° Z не действуют
+    # n — наружная нормаль предела петли в ближайшей точке (как My_Gem_Cast); Count выбирает набор мест
+    # (site_pick: у контура с наборами, сейчас — маркиз 2 / 4 / 6), у остальных контуров не действует; ° Z — нет
     base, has_o = outline_mesh(b, src, v["gem_size"], v["gem_length"], 600, -3000)
     fr = outline_loop(b, base, 1800, -3000)
     b.section("Outline Sites")
     x0, y0 = 5600, -3000
     pos = b.node("GeometryNodeInputPosition", x0, y0 - 800).outputs[0]
-    lone = icmp(b, "EQUAL", b.node("GeometryNodeInputMeshVertexNeighbors", x0, y0 - 200).outputs["Vertex Count"], 0,
-                x0 + 200, y0 - 200)
+    lone = site_pick(b, base, gi("Prongs", "Count"), x0 - 1000, y0 + 800)
     sites = b.node("GeometryNodeMeshToPoints", x0 + 400, y0, mode="VERTICES")
     b.link(base, sites.inputs["Mesh"])
     b.link(lone, sites.inputs["Selection"])
@@ -2215,8 +2271,7 @@ def build_crown(b, cast_sd, base, fr, has_o, is_em, v, circle8, p_e, z_top, h_ca
                                              0.0, *at()), *at()), e_pts.inputs["Position"])
     o_pts = b.node("GeometryNodeMeshToPoints", *at(), mode="VERTICES")
     b.link(base, o_pts.inputs["Mesh"])
-    b.link(icmp(b, "EQUAL", b.node("GeometryNodeInputMeshVertexNeighbors", *at()).outputs["Vertex Count"], 0, *at()),
-           o_pts.inputs["Selection"])
+    b.link(site_pick(b, base, v["set_count"], *at()), o_pts.inputs["Selection"])
     r_cloud = b.node("GeometryNodeMeshToPoints", *at(), mode="VERTICES")
     b.link(r_pts, r_cloud.inputs["Mesh"])
     sites = b.switch("GEOMETRY", has_o, b.switch("GEOMETRY", is_em, r_cloud.outputs["Points"], e_pts.outputs["Points"],
@@ -2422,13 +2477,16 @@ def build_all():
 def build_cutter():
     """Катер посадки по контуру огранки, на отдельном объекте (Stones — объект со стеком My_Stone; пуст — камень
     из своего потока). Сечение — контур рундиста (встроенный Outline <Cut> или свой из потока), предел петли
-    в мм. Три части, Manifold Union в одно тело:
+    в мм. Три части, Manifold Union в одно тело (вместе — шесть колец катера-шаблона под глухую закрепку):
         шахта и рундист — труба по контуру: шахта (Handle) с выносом Girdle Offset + Handle Offset от площадки +
-            Handle Top до Girdle Top, рундист с выносом Girdle Offset от Girdle Top до -Girdle Bottom - Seat Depth;
+            Handle Top до Girdle Top + Handle Bottom (Handle Bottom > 0 — от рундиста к шахте конус,
+            0 — ступенька), рундист с выносом Girdle Offset от Girdle Top до -Girdle Bottom - Seat Depth;
+        отверстие (Hole) — контур * Hole Size % от низа рундиста - Hole Top до калетты - Seat Depth - Hole Bottom:
+            Hole Top = 0 — своя труба от низа рундиста (полка); Hole Top > 0 — продолжение трубы рундиста,
+            от рундиста к отверстию конус (своей трубы нет: совпавшие торцы двух труб дают вырожденные рёбра);
         посадка — сам камень (W, L, Height), шире на Girdle Offset с каждой стороны, ниже на Seat Depth: повторяет
             павильон любой огранки (у ступенчатых калетта — линия, у кушона павильон выпуклый); грани рундиста
-            камня, где контур рундиста проходит внутри них (кушон, до 0.05 мм), выступают из полосы рундиста;
-        отверстие (Hole) — контур * Hole Size % от низа рундиста до калетты - Seat Depth - Hole Bottom.
+            камня, где контур рундиста проходит внутри них (кушон, до 0.05 мм), выступают из полосы рундиста.
     Stones Collection — катеры всех камней коллекции одним объектом, значения общие: каждый объект коллекции
         (Collection Info, Separate Children, Relative) — источник, как Stones; объекты без камня пропускаются.
         Источники — инстансы (свой поток или Stones — один, матрица — перенос в свои координаты), катер каждого
@@ -2438,6 +2496,7 @@ def build_cutter():
         один катер выходит как есть (повторный Union сдвигает вырожденные рёбра, объём тот же)."""
     ng, b, gi = begin(CUTTER)
     move_after(ng, "Stones Collection", "Stones")
+    move_in_panel(ng, "Hole Top", "Hole Size")
     one, use_obj = stone_source(b, gi, -3000, 2400)
     b.section("Stone Sources")
     x0, y0 = -2200, 2400
@@ -2503,15 +2562,27 @@ def build_cutter():
     hs = b.math("DIVIDE", gi("Hole", "Hole Size"), 100.0, x0, y0 - 600)
     culet = v["gem_culet"]
     z_gb = b.math("SUBTRACT", b.math("MULTIPLY", gb, -1.0, x0, y0 - 800), sd, x0 + 200, y0 - 800)
+    z_ht = b.math("SUBTRACT", z_gb, gi("Hole", "Hole Top"), x0 + 400, y0 - 850)
     z_hb = b.math("MINIMUM", b.math("SUBTRACT", b.math("SUBTRACT", culet, sd, x0 + 400, y0 - 1000),
                                      gi("Hole", "Hole Bottom"), x0 + 600, y0 - 1000),
-                  b.math("SUBTRACT", z_gb, 0.01, x0 + 400, y0 - 1150), x0 + 800, y0 - 1000)
+                  b.math("SUBTRACT", z_ht, 0.01, x0 + 600, y0 - 1150), x0 + 800, y0 - 1000)
     d_h = b.math("ADD", go, gi("Handle", "Handle Offset"), x0, y0 - 200)
+    z_hd = b.math("ADD", gt, gi("Handle", "Handle Bottom"), x0, y0 - 300)
     z_top = b.math("MAXIMUM", b.math("ADD", v["gem_table"], gi("Handle", "Handle Top"), x0, y0 - 400),
-                   b.math("ADD", gt, 0.01, x0, y0 - 500), x0 + 200, y0 - 400)
+                   b.math("ADD", z_hd, 0.01, x0 + 200, y0 - 500), x0 + 400, y0 - 400)
     # Handle выкл — кольца шахты на верхнем кольце рундиста (сливаются)
-    d_h = b.switch("FLOAT", handle_on, go, d_h, x0 + 400, y0 - 200)
-    z_top = b.switch("FLOAT", handle_on, gt, z_top, x0 + 400, y0 - 400)
+    d_h = b.switch("FLOAT", handle_on, go, d_h, x0 + 600, y0 - 200)
+    z_hd = b.switch("FLOAT", handle_on, gt, z_hd, x0 + 600, y0 - 300)
+    z_top = b.switch("FLOAT", handle_on, gt, z_top, x0 + 600, y0 - 400)
+    # конус (Hole Top > 0): отверстие — два нижних кольца трубы рундиста; без конуса они на нижнем кольце
+    # рундиста (сливаются), отверстие — своя труба
+    cone = b.boolean("AND", hole_on, b.cmp("GREATER_THAN", gi("Hole", "Hole Top"), 0.0, x0 + 800, y0 - 700),
+                     x0 + 1000, y0 - 700)
+    plain = b.boolean("AND", hole_on, b.boolean("NOT", cone, None, x0 + 1200, y0 - 700), x0 + 1400, y0 - 700)
+    s_o = b.switch("FLOAT", cone, 1.0, hs, x0 + 1200, y0 - 500)
+    d_o = b.switch("FLOAT", cone, go, 0.0, x0 + 1200, y0 - 600)
+    z_o1 = b.switch("FLOAT", cone, z_gb, z_ht, x0 + 1200, y0 - 850)
+    z_o2 = b.switch("FLOAT", cone, z_gb, z_hb, x0 + 1200, y0 - 1000)
     b.frame = None
 
     def tube(rings, x, y):
@@ -2551,14 +2622,17 @@ def build_cutter():
         return merge.outputs["Geometry"]
 
     # шахта и рундист; отверстие — от низа рундиста (перекрывает посадку) до калетты - Hole Bottom
-    prism = tube([(1.0, d_h, z_top), (1.0, d_h, gt), (1.0, go, gt), (1.0, go, z_gb)], 2000, 1200)
-    hole = gate(b, hole_on, tube([(hs, 0.0, z_gb), (hs, 0.0, z_hb)], 2000, -400), 4600, -400)
+    prism = tube([(1.0, d_h, z_top), (1.0, d_h, z_hd), (1.0, go, gt), (1.0, go, z_gb), (s_o, d_o, z_o1),
+                  (s_o, d_o, z_o2)], 2000, 1200)
+    hole = gate(b, plain, tube([(hs, 0.0, z_gb), (hs, 0.0, z_hb)], 2000, -400), 4600, -400)
     # посадка — сам камень: шире на Girdle Offset по XY, ниже на Seat Depth
     stone = stone_mesh(b, src, w, ln, stone_sz(b, v, 0, -4600), 400, -4400)
     b.section("Seat")
     x0, y0 = 1800, -4400
-    grow = combine(b, b.math("DIVIDE", madd(b, go, 2.0, w, x0, y0 - 200), w, x0 + 200, y0 - 200),
-                   b.math("DIVIDE", madd(b, go, 2.0, ln, x0, y0 - 350), ln, x0 + 200, y0 - 350), 1.0, x0 + 400, y0 - 200)
+    # с конусом камень на SEAT_IN уже трубы: рундист камня не совпадает с её стенкой (иначе вырожденные рёбра)
+    go_s = b.switch("FLOAT", cone, go, b.math("SUBTRACT", go, SEAT_IN, x0 - 400, y0 - 200), x0 - 200, y0 - 200)
+    grow = combine(b, b.math("DIVIDE", madd(b, go_s, 2.0, w, x0, y0 - 200), w, x0 + 200, y0 - 200),
+                   b.math("DIVIDE", madd(b, go_s, 2.0, ln, x0, y0 - 350), ln, x0 + 200, y0 - 350), 1.0, x0 + 400, y0 - 200)
     seat = transform(b, stone, x0 + 600, y0, scale=grow,
                      translation=combine(b, 0.0, 0.0, b.math("MULTIPLY", sd, -1.0, x0 + 400, y0 - 500), x0 + 600, y0 - 500))
     # одно замкнутое тело: Manifold Union трёх частей

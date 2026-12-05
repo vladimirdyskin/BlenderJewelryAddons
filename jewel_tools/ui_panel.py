@@ -92,6 +92,7 @@ class VIEW3D_PT_jewel_tools(bpy.types.Panel):
         box = L.box()
         box.label(text="Metal for STL", icon='MESH_DATA')
         box.operator("object.metal_union", text="Build Metal Mesh", icon='MOD_BOOLEAN')
+        box.operator("object.metal_weigh", text="Weigh Selected", icon='RIGID_BODY')
 
         box = L.box()
         box.label(text="Design Report", icon='TEXT')

@@ -17,6 +17,9 @@
   При Show Cutter катер сидит в металле — острова, совпадающие с частями катера (число
   вершин и габариты в локальных осях), из металла выкидываются, иначе на совпадающих
   гранях Manifold оставляет обрывки стенок катера, а посадки не дорезаны.
+
+Weigh Selected — тот же расчёт без объекта в сцене: объём металла выделенных объектов и вес
+по сплавам, включённым в панели Weighting у JewelCraft (плотность g/cm³).
 """
 
 from __future__ import annotations
@@ -228,6 +231,54 @@ def _parts(bm: bmesh.types.BMesh) -> list:
     return parts
 
 
+def _metal(context: bpy.types.Context, sources: set):
+    """Металл источников одним мешем после union, катеров и чистки: (меш, сводка);
+    (None, None), если в источниках нет металла."""
+    cutter_meshes = _cutter_meshes(context, sources)
+    try:
+        skip = {obj: _mesh_signatures(mesh) for obj, mesh in cutter_meshes.items()}
+        bm = _collect(context, sources, skip)
+        cut_bm, cut_count, no_gems = _collect_cutters(context, sources, cutter_meshes)
+    finally:
+        for mesh in cutter_meshes.values():
+            bpy.data.meshes.remove(mesh)
+    if not bm.faces:
+        bm.free()
+        cut_bm.free()
+        return None, None
+    exact = any(not e.is_manifold for e in bm.edges) or any(not e.is_manifold for e in cut_bm.edges)
+    source_mesh = bpy.data.meshes.new(".Metal Source")
+    bm.to_mesh(source_mesh)
+    bm.free()
+    cutter_mesh = None
+    if cut_count:
+        cutter_mesh = bpy.data.meshes.new(".Metal Cutters")
+        cut_bm.to_mesh(cutter_mesh)
+    cut_bm.free()
+    try:
+        mesh = _union(context, source_mesh, cutter_mesh, exact)
+    finally:
+        bpy.data.meshes.remove(source_mesh)
+        if cutter_mesh is not None:
+            bpy.data.meshes.remove(cutter_mesh)
+
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    parts = _parts(bm)
+    debris = [verts for verts, part_volume in parts if abs(part_volume) < MIN_PART_VOLUME]
+    if debris:
+        bmesh.ops.delete(bm, geom=[v for verts in debris for v in verts], context="VERTS")
+    # микрорёбра после Boolean (на кольце 337 рёбер короче 0.01 мкм): схлопнуть,
+    # объём и замкнутость не меняются
+    bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=bm.edges)
+    bm.to_mesh(mesh)
+    info = {"shells": len(parts) - len(debris), "open_edges": sum(1 for e in bm.edges if not e.is_manifold),
+            "volume": bm.calc_volume(signed=True), "cut_count": cut_count, "exact": exact,
+            "debris": len(debris), "no_gems": no_gems}
+    bm.free()
+    return mesh, info
+
+
 def _result_object(context: bpy.types.Context, mesh: bpy.types.Mesh) -> bpy.types.Object:
     obj = bpy.data.objects.get(RESULT_NAME)
     if obj is not None and obj.type == "MESH":
@@ -260,49 +311,12 @@ class OBJECT_OT_metal_union(Operator):
     def execute(self, context: bpy.types.Context):
         start = time.time()
         sources = {o for o in context.selected_objects if o.name != RESULT_NAME and "gem" not in o}
-        cutter_meshes = _cutter_meshes(context, sources)
-        try:
-            skip = {obj: _mesh_signatures(mesh) for obj, mesh in cutter_meshes.items()}
-            bm = _collect(context, sources, skip)
-            cut_bm, cut_count, no_gems = _collect_cutters(context, sources, cutter_meshes)
-        finally:
-            for mesh in cutter_meshes.values():
-                bpy.data.meshes.remove(mesh)
-        if not bm.faces:
-            bm.free()
-            cut_bm.free()
+        mesh, info = _metal(context, sources)
+        if mesh is None:
             self.report({"WARNING"}, "No metal mesh found in the selected objects")
             return {"CANCELLED"}
-        exact = any(not e.is_manifold for e in bm.edges) or any(not e.is_manifold for e in cut_bm.edges)
-        source_mesh = bpy.data.meshes.new(".Metal Source")
-        bm.to_mesh(source_mesh)
-        bm.free()
-        cutter_mesh = None
-        if cut_count:
-            cutter_mesh = bpy.data.meshes.new(".Metal Cutters")
-            cut_bm.to_mesh(cutter_mesh)
-        cut_bm.free()
-        try:
-            mesh = _union(context, source_mesh, cutter_mesh, exact)
-        finally:
-            bpy.data.meshes.remove(source_mesh)
-            if cutter_mesh is not None:
-                bpy.data.meshes.remove(cutter_mesh)
-
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        parts = _parts(bm)
-        debris = [verts for verts, part_volume in parts if abs(part_volume) < MIN_PART_VOLUME]
-        if debris:
-            bmesh.ops.delete(bm, geom=[v for verts in debris for v in verts], context="VERTS")
-        # микрорёбра после Boolean (на кольце 337 рёбер короче 0.01 мкм): схлопнуть,
-        # объём и замкнутость не меняются
-        bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=bm.edges)
-        bm.to_mesh(mesh)
-        shells = len(parts) - len(debris)
-        open_edges = sum(1 for e in bm.edges if not e.is_manifold)
-        volume = bm.calc_volume(signed=True)
-        bm.free()
+        shells, open_edges, volume = info["shells"], info["open_edges"], info["volume"]
+        cut_count, exact, debris, no_gems = info["cut_count"], info["exact"], info["debris"], info["no_gems"]
 
         obj = _result_object(context, mesh)
         mesh.name = RESULT_NAME
@@ -319,7 +333,7 @@ class OBJECT_OT_metal_union(Operator):
         message = "Metal: %d verts, %d shell(s), volume %s, %d cutter(s) subtracted, %s solver, %.2f s" % (
             len(mesh.vertices), shells, volume_text, cut_count, "Exact" if exact else "Manifold", time.time() - start)
         if debris:
-            message += ", %d debris piece(s) removed" % len(debris)
+            message += ", %d debris piece(s) removed" % debris
         problems = []
         if open_edges:
             problems.append("%d open edge(s)" % open_edges)
@@ -334,7 +348,62 @@ class OBJECT_OT_metal_union(Operator):
         return {"FINISHED"}
 
 
-_CLASSES = (OBJECT_OT_metal_union,)
+class OBJECT_OT_metal_weigh(Operator):
+    bl_idname = "object.metal_weigh"
+    bl_label = "Weigh Selected"
+    bl_description = ("Volume and weight of the metal of the selected objects (meshes and Geometry Nodes "
+                      "instances joined, gems skipped). Nothing is added to the scene")
+
+    @classmethod
+    def poll(cls, context: bpy.types.Context) -> bool:
+        return bool(context.selected_objects)
+
+    def execute(self, context: bpy.types.Context):
+        start = time.time()
+        selected = set(context.selected_objects)
+        gems = sum(1 for owner, ref, data, _matrix in _instances(context, selected)
+                   if "gem" in (ref or owner) and isinstance(data, bpy.types.Mesh))
+        mesh, info = _metal(context, {o for o in selected if "gem" not in o})
+        if mesh is None:
+            self.report({"WARNING"}, "No metal mesh found in the selected objects")
+            return {"CANCELLED"}
+        bpy.data.meshes.remove(mesh)
+
+        units = context.scene.unit_settings     # без системы единиц 1 unit = 1 mm, как Pretty Ruler
+        volume = info["volume"] * (1.0 if units.system == "NONE" else (units.scale_length * 1000.0) ** 3)
+        lines = ["%.1f mm³  Volume" % volume]
+        # сплавы и плотности (g/cm³) — включённые в панели Weighting у JewelCraft
+        jewelcraft = getattr(context.scene, "jewelcraft", None)
+        materials = [m for m in jewelcraft.weighting_materials.values() if m.enabled] if jewelcraft else []
+        lines += ["%.2f g  %s" % (volume * m.density / 1000.0, m.name) for m in materials]
+        if not materials:
+            lines.append("No materials enabled in JewelCraft Weighting")
+        if gems:
+            lines.append("%d gem(s) skipped" % gems)
+        if info["cut_count"]:
+            lines.append("%d cutter(s) subtracted" % info["cut_count"])
+        if info["shells"] > 1:
+            lines.append("%d separate parts" % info["shells"])
+        problems = []
+        if volume < 0:
+            problems.append("negative volume, normals are flipped")
+        if info["open_edges"]:      # у незамкнутого меша объём ненадёжен
+            problems.append("%d open edge(s), volume is unreliable" % info["open_edges"])
+        if info["no_gems"]:
+            problems.append("cutters skipped, no visible stones in: " + ", ".join(sorted(info["no_gems"])))
+        lines += problems
+        lines.append("%s solver, %.2f s" % ("Exact" if info["exact"] else "Manifold", time.time() - start))
+
+        for line in lines:
+            self.report({"WARNING"} if line in problems else {"INFO"}, line)
+        if not bpy.app.background:      # без окна popup_menu роняет Blender (замер на 5.2)
+            context.window_manager.popup_menu(
+                lambda menu, _context: [menu.layout.label(text=line) for line in lines],
+                title="Metal Weight", icon="ERROR" if problems else "INFO")
+        return {"FINISHED"}
+
+
+_CLASSES = (OBJECT_OT_metal_union, OBJECT_OT_metal_weigh)
 
 
 def register() -> None:

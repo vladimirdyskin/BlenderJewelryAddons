@@ -54,7 +54,15 @@ def default_points(ob: bpy.types.Object) -> list[tuple[float, float]] | None:
         return None
     mesh = outline.data
     used = {v for e in mesh.edges for v in e.vertices}
-    return [(v.co.x * width, v.co.y * length) for v in mesh.vertices if v.index not in used]
+    sites = [v.index for v in mesh.vertices if v.index not in used]
+    tag = mesh.attributes.get("site_n")
+    if tag is not None:
+        # наборы мест по Count (как site_pick в gn_stone_setting_build.py): ближайший по числу, поровну — меньший
+        prongs = _modifier(ob, _PRONGS)
+        count = _value(prongs, "Count") if prongs else 4
+        cost = {i: abs(tag.data[i].value - (count - 0.25)) for i in sites}
+        sites = [i for i in sites if cost[i] <= min(cost.values()) + 0.01]
+    return [(mesh.vertices[i].co.x * width, mesh.vertices[i].co.y * length) for i in sites]
 
 
 def write_points(ob: bpy.types.Object, points: list[tuple[float, float]]) -> None:
