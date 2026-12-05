@@ -1,59 +1,105 @@
 # Jewelry Suite
 
-One Blender extension for parametric jewelry modeling and technical presentation.
+Аддон Blender 5.2+ для параметрического ювелирного моделирования: камни, касты, раскладка
+по кривой и поверхности, металл для STL, размеры и отчёт. Всё на вкладке **Jewelry**
+боковой панели 3D-вьюпорта (N).
 
-## Included Modules
+Рядом живёт второй аддон — **iJewel WebGI Exporter** (экспорт в GLB для iJewel3D),
+это отдельный приватный репозиторий `BlenderIJewel`.
 
-### Parametric Gems
+## Установка и обновление (Mac)
 
-Creates editable gemstone meshes with standard facet layouts, parametric dimensions,
-JewelCraft metadata, linked cast templates, and ring diameter controls.
+Нужен Blender 5.2+, один раз запущенный, и [Homebrew](https://brew.sh). Blender на время
+установки закрыть, иначе при выходе он перезапишет настройки.
 
-Requires Blender 5.2 or newer.
-
-### Jewel Tools
-
-Provides mesh face layout tools, Geometry Nodes helpers, and high-resolution viewport
-snapshots.
-
-Requires Blender 4.2 or newer.
-
-### Pretty Ruler Overlay
-
-Draws configurable distance and angle graphics over Blender's native Measure tool,
-including arrows, extension lines, leader labels, and per-measurement visibility.
-
-Requires Blender 5.1 or newer.
-
-## Installation
-
-1. Download the `jewelry_suite` ZIP from the latest GitHub release.
-2. In Blender, open **Edit > Preferences > Extensions**.
-3. Open the menu in the top-right corner and choose **Install from Disk**.
-4. Select the downloaded ZIP and enable the extension.
-
-Do not unpack the ZIP before installation.
-
-## Development
-
-The repository contains one extension package composed from separate source modules:
-
-- `jewelry_suite` - unified extension entry point
-- `parametric_gems` - gemstone source module
-- `jewel_tools` - modeling tools source modules
-- `pretty_ruler_overlay` - drafting overlay source module
-
-Build the archive with Python 3.11 or newer:
-
-```sh
-python tools/package_extensions.py
+```bash
+brew install gh && gh auth login && gh auth setup-git
+git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/BlenderJewelryAddons
+~/GitHub/BlenderJewelryAddons/tools/setup_mac.sh
 ```
 
-Use this repository builder instead of Blender's direct extension build command. The
-development package uses symbolic links to keep module sources synchronized, and the
-repository builder resolves those links into regular files inside the release ZIP.
+`setup_mac.sh` клонирует `BlenderIJewel` рядом, ставит симлинки из папок Blender на клоны,
+включает оба аддона. Blender не в `/Applications` — добавить `BLENDER=<путь>/Blender.app/Contents/MacOS/Blender`.
 
-## License
+Обновить (потом в Blender **F3 → Reload Scripts** или перезапуск):
 
-The extensions are distributed under GPL-3.0-or-later. See each extension manifest
-and the notices included with bundled assets.
+```bash
+~/GitHub/BlenderJewelryAddons/tools/sync.sh ~/GitHub/BlenderJewelryAddons ~/GitHub/BlenderIJewel
+```
+
+Репозиторий с локальными правками `sync.sh` не трогает, только сообщает.
+
+## Что где в Blender (вкладка Jewelry)
+
+| Панель | Что делает |
+|---|---|
+| **Parametric Gems** | Камни с настоящей огранкой, редактируемые размеры, метаданные JewelCraft, связанные касты, контроль диаметра кольца. Настройки камня — также в Properties → Object |
+| **Gem from Outline** | Параметрическая груша по контуру рундиста выбранного каста (My_Stone): Make Parametric Pear, Update |
+| **Surface Pave** | Закрасить область на поверхности — и на ней раскладываются круглые камни. Live Pave: камни появляются и исчезают прямо при закраске |
+| **Jewel Tools** | Набор кнопок, см. ниже |
+| **Pretty Ruler** | Красивые размеры поверх штатного Measure: стрелки, выноски, углы, привязка к геометрии, калибровка референса по линейке. **Publish** — выгрузка GLB с размерами в веб-просмотрщик |
+
+**Jewel Tools** по блокам:
+
+| Блок | Кнопки |
+|---|---|
+| Hi-Res Snapshot | Снимок вьюпорта в любом разрешении (один вид, Quad 2×2, несколько вьюпортов в ряд) |
+| Object | **Toggle Display As** — выделенные меши Solid ↔ Wire (кнопка есть и в шапке вьюпорта); **Apply Follow Path** — запечь положение от констрейнта Follow Path и убрать его |
+| Face Tools (Edit Mode) | Even Gap (равный зазор между гранями), Spread, Shuffle, Insert Between |
+| Geometry Nodes | Rebuild Instance Face |
+| Curve Preparation | Subdivide X (досабдив кривой перед Curve-модификатором), Symmetrize Curve |
+| Gem / Prong Optimization | Связать одинаковые камни / крапана в общий меш (выделенные или все) |
+| Stone Setting | Prong Points to Mesh — места крапанов каста в меш объекта для правки руками |
+| Metal for STL | Build Metal Mesh — весь металл в один замкнутый меш для печати; Weigh Selected — объём и вес |
+| Design Report | Отчёт по камням и металлу в PNG (данные из JewelCraft), папка сохранения — поле Folder |
+
+## Geometry Nodes группы
+
+Группы живут в `.blend` (библиотека ассетов `MyAssets.blend`). Для каждой есть
+идемпотентный скрипт-сборщик в `tools/nodes/`: повторный запуск пересобирает группу,
+ничего не плодя. Запуск — Text Editor → Run Script или через MCP.
+
+| Что | Группы | Сборщик |
+|---|---|---|
+| Каст с камнем (основная связка) | My_Stone → My_Stone_Prongs → My_Stone_Cast → My_Setting_Bool, My_Stone_Cutter | `gn_stone_setting_build.py` (+ `_update`, `_publish`) |
+| Касты отдельно | My_Round_Cast, My_Gem_Cast, My_Prongs | `gn_round_cast_build.py`, `gn_gem_cast_build.py`, `gn_prongs_build.py` |
+| Катеры и просвет | My_Gem_Cutters, My_Gem_Channel, Pave Cutters | `gn_gem_cutters_build.py`, `gn_gem_channel_build.py`, `gn_pave_cutters_build.py` |
+| Камни по кривой | My_Gems_Curve; патчи к My_Gems_On_Curve (Exact Spacing, наклон крапанов, булеан, порядок) | `gn_gems_curve_build.py`, `gn_exact_spacing_patch.py`, `gn_prong_tilt_patch.py`, `gn_boolean_patch.py`, `gn_tidy_gems_on_curve.py` |
+| Паве рядами | Pave Rows | `gn_pave_rows_build.py` |
+| Металл | My_Metal_Bool (Manifold-булеан металла, камень остаётся инстансом), Solidify XY (толщина только в XY) | `gn_metal_bool_build.py`, `gn_solidify_xy_build.py` |
+| Кольца | My_Facet_Ring, My_Cube_Ring | `gn_facet_ring_build.py`, `gn_cube_ring_build.py` |
+| Орнамент и формы | Scroll Ornament, Wire Tube, My_Magen_David, My Array Flip | `gn_scroll_ornament_build.py`, `gn_wire_tube_build.py`, `gn_magen_david_build.py`, `gn_array_flip_build.py` |
+| Инстансы на гранях | My Instance Face (зеркало), Circular Instance Array, Face Rotation по UV | `gn_instance_face_mirror_patch.py`, `gn_circular_step_rotation_patch.py`, `gn_face_rotation_uv_patch.py` |
+
+**`tools/jewel/jewel.py`** — изделие как короткая программа: `stone()`, `prongs()`, `cast()`,
+`seat()` ставят и настраивают живую связку каста. Справочник — `tools/jewel/jewel_api.md`.
+
+## Структура репозитория
+
+```
+jewelry_suite/          аддон, который ставится в Blender (из симлинков на модули ниже)
+jewel_tools/            модули инструментов (по файлу на функцию)
+parametric_gems/        модуль камней + assets/gems.blend
+pretty_ruler_overlay/   модуль линейки
+tools/                  setup_mac.sh, sync.sh, package_extensions.py, enable_jewelry_suite_live.py
+tools/nodes/            сборщики и патчи Geometry Nodes групп
+tools/jewel/            jewel.py и его справочник
+tools/tests/            тесты (запуск в Blender, команда — в шапке каждого файла)
+tools/dev/              отладка и разовые утилиты
+.claude/skills/         скилл Claude: изделие по заказу Trello / фото
+```
+
+Не в git (локально у каждого): `local/orders/` — скрипты под конкретные заказы,
+`local/old/` — старые разовые скрипты, `dist/` — собранные zip и превью тестов.
+
+## Разработка
+
+- **Новый модуль:** файл в `jewel_tools/`, симлинк в `jewelry_suite/`, строка в `_MODULES`
+  (`jewelry_suite/__init__.py`) и в `SUITE_SUBMODULES` (`tools/enable_jewelry_suite_live.py`).
+- **Перезагрузить аддон в открытом Blender:** прогнать `tools/enable_jewelry_suite_live.py`.
+- **Тесты:** `Blender --factory-startup --background --python-exit-code 1 --python tools/tests/<test>.py`.
+  Чтобы фоновый Blender не трогал настоящие настройки — `BLENDER_USER_RESOURCES=<tmp>/5.2`.
+- **Zip для установки без git:** `python3 tools/package_extensions.py` → `dist/` (симлинки
+  разворачиваются в обычные файлы). Штатный `blender --command extension build` не подходит.
+
+Лицензия — GPL-3.0-or-later, см. манифесты и NOTICE у ассетов.
