@@ -855,10 +855,18 @@ classes = (PrettyRulerItem, PrettyRulerLink, PrettyRulerProps, PRETTYRULER_OT_re
            VIEW3D_PT_pretty_ruler)
 
 
+def _header_toggle(self, context):
+    """Быстрый Enabled в шапке 3D-вьюпорта, рядом с переключателями Overlays."""
+    props = getattr(context.scene, "pretty_ruler", None)
+    if props is not None:
+        self.layout.prop(props, "enabled", text="", icon='DRIVER_DISTANCE', toggle=True)
+
+
 def register():
     for c in classes:
         bpy.utils.register_class(c)
     bpy.types.Scene.pretty_ruler = bpy.props.PointerProperty(type=PrettyRulerProps)
+    bpy.types.VIEW3D_HT_header.append(_header_toggle)
     # Обработчик живёт всё время работы аддона: состояние Enabled хранится в .blend,
     # а update-колбэк при открытии файла не вызывается
     enable_draw()
@@ -870,6 +878,7 @@ def unregister():
     if bpy.app.timers.is_registered(_sync_timer):
         bpy.app.timers.unregister(_sync_timer)
     disable_draw()
+    bpy.types.VIEW3D_HT_header.remove(_header_toggle)
     if hasattr(bpy.types.Scene, "pretty_ruler"):
         del bpy.types.Scene.pretty_ruler
     for c in reversed(classes):
