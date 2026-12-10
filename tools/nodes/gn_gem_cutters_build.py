@@ -4,6 +4,8 @@ My_Gem_Cutters — катеры для камней. Модификатор на
 
 Камни берутся с объекта Stones (кривая с My_Gems_Curve) через Object Info: инстансы
 с атрибутами gem_order, gem_up, gem_along, gem_r (см. tools/nodes/gn_gems_curve_build.py).
+Нет gem_order — камнем считается любой инстанс объекта Stones (вложенные разворачиваются на один
+уровень): порядок — по номеру, оси Z и X — из матрицы инстанса, половина длины — по его габаритам.
 
 Схема:
     Object Info (Original) -> Capture Instance Transform -> Instances to Points
@@ -15,9 +17,9 @@ My_Gem_Cutters — катеры для камней. Модификатор на
         вперёд — зазор со следующим, либо конец ряда при Cutters at Ends;
         назад  — только начало ряда при Cutters at Ends (остальные зазоры посчитал сосед).
         В зазоре: P + dir * (r + gap / 2), Z — среднее gem_up двух камней, X — к соседу.
-        На конце: P + dir * (r + gap / 2), gap — зазор с единственным соседом, чтобы катер стоял
-        от края так же, как в ряду; dir — ось X камня (gem_along) наружу от соседа: хорда
-        на изгибе увела бы катер с плоскости камня. Z — gem_up камня.
+        На конце — отражение катера с другой стороны этого камня через его плоскость поперёк ряда
+        (нормаль — ось X камня, gem_along), как концевые крапана My_Prongs: на изгибе катер
+        стоит на той же высоте и с тем же наклоном. Соседа нет — по оси X камня.
         Плюс Gap Z Offset по Z катера.
     On Stones: катер с матрицей камня (положение, поворот, размер, у отражённых копий —
         отражение), умноженной на Stone Scale XY/Z; Stone Z Offset — по gem_up в координатах
@@ -76,26 +78,68 @@ def stone_rows(b, pr):
     b.section("Stones in Order")
     src = b.node("GeometryNodeObjectInfo", 0, 200, transform_space="ORIGINAL")
     b.link(b.g("Stones"), src.inputs["Object"])
-    xf = b.node("GeometryNodeCaptureAttribute", 200, 200, domain="INSTANCE")
-    xf.capture_items.new("MATRIX", "Transform")
-    b.link(src.outputs["Geometry"], xf.inputs["Geometry"])
-    b.link(b.node("GeometryNodeInstanceTransform", 0, -60).outputs["Transform"], xf.inputs["Transform"])
     order = b.named(pr.ATTR_ORDER, "FLOAT", 200, -120)
-    to_pts = b.node("GeometryNodeInstancesToPoints", 400, 200)
-    b.link(xf.outputs["Geometry"], to_pts.inputs["Instances"])
+    # ряд My_Gems_Curve (есть gem_order) или любые другие инстансы
+    own_n = b.node("GeometryNodeSampleIndex", 200, 520, data_type="BOOLEAN", domain="INSTANCE")
+    b.link(src.outputs["Geometry"], own_n.inputs["Geometry"])
+    b.link(order.outputs["Exists"], b.enabled(own_n, "Value"))
+    own = b.enabled_out(own_n, "Value")
+    # чужие инстансы внутри инстанса-контейнера: развернуть на один уровень
+    flat = b.node("GeometryNodeRealizeInstances", 200, 900)
+    b.link(src.outputs["Geometry"], flat.inputs["Geometry"])
+    flat.inputs["Realize All"].default_value = False
+    flat.inputs["Depth"].default_value = 1
+    flat_n = b.node("GeometryNodeAttributeDomainSize", 400, 900, component="INSTANCES")
+    b.link(flat.outputs["Geometry"], flat_n.inputs["Geometry"])
+    nested = b.cmp("GREATER_THAN", flat_n.outputs["Instance Count"], 0.0, 600, 900)
+    foreign = b.switch("GEOMETRY", nested, src.outputs["Geometry"], flat.outputs["Geometry"], 800, 700)
+    source = b.switch("GEOMETRY", own, foreign, src.outputs["Geometry"], 1000, 500)
+
+    # чужой инстанс: оси из его матрицы, половина длины — по габаритам вдоль X
+    inst_xf = b.node("GeometryNodeInstanceTransform", 0, -60).outputs["Transform"]
+
+    def axis(v, y):
+        n = b.node("FunctionNodeTransformDirection", 200, y)
+        n.inputs["Direction"].default_value = v
+        b.link(inst_xf, n.inputs["Transform"])
+        return n.outputs["Direction"]
+
+    inst_x, inst_z = axis((1.0, 0.0, 0.0), -1500), axis((0.0, 0.0, 1.0), -1700)
+    bounds = b.node("GeometryNodeInputInstanceBounds", 200, -1900)
+    dims = b.node("ShaderNodeSeparateXYZ", 600, -1900)
+    b.link(b.vmath("SUBTRACT", bounds.outputs["Max"], bounds.outputs["Min"], 400, -1900), dims.inputs[0])
+    inst_r = b.math("MULTIPLY", b.math("MULTIPLY", dims.outputs["X"], 0.5, 800, -1900),
+                    b.vmath("LENGTH", inst_x, None, 600, -1500), 1000, -1900)
+
     # только камни: у крапанов на том же объекте (My_Prongs в стеке) gem_* после Join = 0
-    is_stone = b.cmp("GREATER_THAN", b.named(pr.ATTR_R, "FLOAT", 200, -280).outputs["Attribute"], 0.0, 400, -280)
-    b.link(b.boolean("AND", order.outputs["Exists"], is_stone, 400, -120), to_pts.inputs["Selection"])
-    sort = b.node("GeometryNodeSortElements", 600, 200, domain="POINT")
+    gem_r = b.named(pr.ATTR_R, "FLOAT", 200, -280).outputs["Attribute"]
+    is_stone = b.boolean("AND", order.outputs["Exists"], b.cmp("GREATER_THAN", gem_r, 0.0, 400, -280), 600, -120)
+    sel = b.switch("BOOLEAN", own, True, is_stone, 800, -120)
+
+    xf = b.node("GeometryNodeCaptureAttribute", 1200, 200, domain="INSTANCE")
+    for stype, name in (("MATRIX", "Transform"), ("FLOAT", "Order"), ("VECTOR", "Up"), ("VECTOR", "Along"), ("FLOAT", "R")):
+        xf.capture_items.new(stype, name)
+    b.link(source, xf.inputs["Geometry"])
+    b.link(inst_xf, xf.inputs["Transform"])
+    b.link(b.switch("FLOAT", own, b.node("GeometryNodeInputIndex", 600, -440).outputs[0], order.outputs["Attribute"],
+                    800, -440), xf.inputs["Order"])
+    b.link(b.switch("VECTOR", own, b.vmath("NORMALIZE", inst_z, None, 600, -1700),
+                    b.named(pr.ATTR_UP, "FLOAT_VECTOR", 600, -700).outputs["Attribute"], 800, -700), xf.inputs["Up"])
+    b.link(b.switch("VECTOR", own, b.vmath("NORMALIZE", inst_x, None, 800, -1500),
+                    b.named(pr.ATTR_ALONG, "FLOAT_VECTOR", 600, -960).outputs["Attribute"], 1000, -960), xf.inputs["Along"])
+    b.link(b.switch("FLOAT", own, inst_r, gem_r, 1000, -1220), xf.inputs["R"])
+
+    to_pts = b.node("GeometryNodeInstancesToPoints", 1400, 200)
+    b.link(xf.outputs["Geometry"], to_pts.inputs["Instances"])
+    b.link(sel, to_pts.inputs["Selection"])
+    sort = b.node("GeometryNodeSortElements", 1600, 200, domain="POINT")
     b.link(to_pts.outputs["Points"], sort.inputs["Geometry"])
-    b.link(order.outputs["Attribute"], sort.inputs["Sort Weight"])
+    b.link(xf.outputs["Order"], sort.inputs["Sort Weight"])
     stones = sort.outputs["Geometry"]
     stone_xf = xf.outputs["Transform"]
 
     pos = b.node("GeometryNodeInputPosition", 1020, -160).outputs[0]
-    up = b.named(pr.ATTR_UP, "FLOAT_VECTOR", 1020, -280).outputs["Attribute"]
-    along = b.named(pr.ATTR_ALONG, "FLOAT_VECTOR", 1020, -1240).outputs["Attribute"]
-    rad = b.named(pr.ATTR_R, "FLOAT", 1020, -440).outputs["Attribute"]
+    up, along, rad = xf.outputs["Up"], xf.outputs["Along"], xf.outputs["R"]
 
     # --- соседи: следующий и предыдущий по кругу ---
     b.section("Neighbours")
@@ -195,6 +239,8 @@ def build_group():
     nb_r = b.switch("FLOAT", back, cap.outputs["Next R"], cap.outputs["Prev R"], 3080, -340)
     ot_r = b.switch("FLOAT", back, cap.outputs["Prev R"], cap.outputs["Next R"], 3080, -520)
     ok = b.switch("BOOLEAN", back, cap.outputs["Next OK"], cap.outputs["Prev OK"], 3080, -700)
+    ot_u = b.switch("VECTOR", back, cap.outputs["Prev Up"], cap.outputs["Next Up"], 3080, 580)
+    ot_ok = b.switch("BOOLEAN", back, cap.outputs["Prev OK"], cap.outputs["Next OK"], 3080, 760)
 
     ends = b.g("Cutters at Ends")
     keep = b.switch("BOOLEAN", back,
@@ -202,11 +248,13 @@ def build_group():
                     b.boolean("AND", b.boolean("NOT", ok, None, 3300, -880), ends, 3480, -880),
                     3660, -700)
 
-    # направление: к соседу или, на конце ряда, ось X камня наружу от соседа
+    # направление: к соседу или, на конце ряда, отражение направления на соседа сзади
     to_nb = b.vmath("NORMALIZE", b.vmath("SUBTRACT", nb_p, pos, 3300, 200), None, 3480, 200)
     outside = b.vmath("DOT_PRODUCT", along, b.vmath("SUBTRACT", pos, ot_p, 3300, 20), 3480, 20)
     away = b.vmath("SCALE", along, b.math("SIGN", outside, None, 3660, 20), 3840, 20)
-    dirv = b.switch("VECTOR", ok, away, to_nb, 3660, 200)
+    to_ot = b.vmath("NORMALIZE", b.vmath("SUBTRACT", ot_p, pos, 3300, 400), None, 3480, 400)
+    end_dir = b.switch("VECTOR", ot_ok, away, b.reflect(to_ot, along, 3660, 400), 4020, 400)
+    dirv = b.switch("VECTOR", ok, end_dir, to_nb, 3660, 200)
 
     # зазор: к соседу или, на конце, тот же, что с единственным соседом
     gap_nb = b.math("SUBTRACT", b.math("SUBTRACT", b.vmath("DISTANCE", nb_p, pos, 3300, -160), rad, 3480, -160),
@@ -218,7 +266,9 @@ def build_group():
     site = b.vmath("ADD", pos, b.vmath("SCALE", dirv, b.math("ADD", rad, half, 4380, -160), 4560, -160), 4740, -160)
 
     both = b.vmath("NORMALIZE", b.vmath("ADD", up, nb_u, 4020, -520), None, 4200, -520)
-    site_up = b.switch("VECTOR", ok, up, both, 4380, -520)
+    back_up = b.vmath("NORMALIZE", b.vmath("ADD", up, ot_u, 3300, 580), None, 3480, 580)
+    end_up = b.switch("VECTOR", ot_ok, up, b.reflect(back_up, along, 3660, 580), 4020, 580)
+    site_up = b.switch("VECTOR", ok, end_up, both, 4380, -520)
     site = b.vmath("ADD", site, b.vmath("SCALE", site_up, b.g("Gap Z Offset"), 4560, -520), 4920, -160)
     travel = b.switch("VECTOR", back, dirv, b.vmath("SCALE", dirv, -1.0, 4380, -700), 4560, -700)
 

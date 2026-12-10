@@ -7,8 +7,10 @@ Boolean по нему ставится отдельно: у катеров и п
 Схема:
     Камни по порядку и соседи — stone_rows() из tools/nodes/gn_gem_cutters_build.py.
     Путь — Catmull-Rom через центры камней (+ Up * Z Offset), куски рвутся там, где зазор больше
-    Max Gap; замкнутый ряд — замкнутый путь. На концах куска — точка за крайним камнем:
-    ось X камня (gem_along) наружу от соседа, на Extend.
+    Max Gap; замкнутый ряд — замкнутый путь. На концах куска — точка за крайним камнем на Extend:
+    ряд продолжается с тем же изгибом. Отражение соседа через плоскость камня поперёк ряда
+    (нормаль — ось X камня, gem_along) — место следующего камня, направление и верх берутся
+    между осью X и этим местом, по доле Extend от расстояния до соседа. Соседа нет — по оси X.
     Сечение — прямоугольник Width x Height со скруглением Round (0 — углы, 1 — овал),
     верх сечения — gem_up (Set Curve Normal Free). Curve to Mesh с Fill Caps — замкнутый меш.
     Scale by Stone: Width, Height, Z Offset и Extend умножаются на размер камня (gem_size),
@@ -81,22 +83,36 @@ def build_channel(b, pr, cap, pos, up, along):
     line = store(line, "_ch_ext", "FLOAT", b.math("MULTIPLY", b.g("Extend"), k, x + 960, y - 200),
                  x + 1360, y)
 
-    def tail(sel, other_p, w_shift, yy):
-        # точка за крайним камнем: ось X камня наружу от соседа, на Channel Extend
+    def tail(sel, other, w_shift, yy):
+        # точка за крайним камнем, на Extend: продолжение дуги ряда
+        other_p = cap.outputs[other + " P"]
         keep = b.node("GeometryNodeDeleteGeometry", x + 1600, yy, domain="POINT")
         b.link(line, keep.inputs["Geometry"])
         b.link(b.boolean("NOT", sel, None, x + 1600, yy - 160), keep.inputs["Selection"])
         outside = b.vmath("DOT_PRODUCT", along, b.vmath("SUBTRACT", pos, other_p, x + 1800, yy - 160), x + 1980, yy - 160)
         away = b.vmath("SCALE", along, b.math("SIGN", outside, None, x + 2160, yy - 160), x + 2340, yy - 160)
         ext = b.named("_ch_ext", "FLOAT", x + 2160, yy - 320).outputs["Attribute"]
+        # доля пути до места следующего камня
+        t = b.math("DIVIDE", ext, b.vmath("DISTANCE", pos, other_p, x + 1980, yy - 480), x + 2160, yy - 480)
+
+        def bend(from_v, to_v, xx, yyy):
+            v = b.vmath("SCALE", b.vmath("SUBTRACT", to_v, from_v, xx, yyy), t, xx + 180, yyy)
+            v = b.vmath("NORMALIZE", b.vmath("ADD", from_v, v, xx + 360, yyy), None, xx + 540, yyy)
+            return b.switch("VECTOR", cap.outputs[other + " OK"], from_v, v, xx + 720, yyy)
+
+        to_other = b.vmath("NORMALIZE", b.vmath("SUBTRACT", other_p, pos, x + 1800, yy - 640), None, x + 1980, yy - 640)
+        away = bend(away, b.reflect(to_other, along, x + 2160, yy - 640), x + 2340, yy - 640)
+        tail_up = bend(up, b.reflect(cap.outputs[other + " Up"], along, x + 2160, yy - 800), x + 2340, yy - 800)
+        # верх — до сдвига: доля считается от места камня
+        tip = store(keep.outputs["Geometry"], "_ch_up", "FLOAT_VECTOR", tail_up, x + 2340, yy)
         mv = b.node("GeometryNodeSetPosition", x + 2520, yy)
-        b.link(keep.outputs["Geometry"], mv.inputs["Geometry"])
-        b.link(b.vmath("SCALE", away, ext, x + 2520, yy - 160), mv.inputs["Offset"])
+        b.link(tip, mv.inputs["Geometry"])
+        b.link(b.vmath("SCALE", away, ext, x + 3260, yy - 160), mv.inputs["Offset"])
         w = b.math("ADD", b.named("_ch_w", "FLOAT", x + 2520, yy - 320).outputs["Attribute"], w_shift, x + 2700, yy - 320)
         return store(mv.outputs["Geometry"], "_ch_w", "FLOAT", w, x + 2880, yy)
 
-    head = tail(start, cap.outputs["Next P"], -0.5, y - 1100)
-    foot = tail(end, cap.outputs["Prev P"], 0.5, y - 1500)
+    head = tail(start, "Next", -0.5, y - 1100)
+    foot = tail(end, "Prev", 0.5, y - 2100)
     join = b.node("GeometryNodeJoinGeometry", x + 3100, y)
     for geo in (line, head, foot):
         b.link(geo, join.inputs["Geometry"])
