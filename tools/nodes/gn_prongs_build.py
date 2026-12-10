@@ -23,8 +23,10 @@ Show Stones пропускает только свою геометрию из �
     и крапана на концах ставятся симметрично обеим половинам.
 
 Место в зазоре: P + dir * (r + gap / 2), учитывает разный размер соседних камней.
-Конец ряда: P + dir * (r + Start/End Offset), dir — ось X камня наружу от соседа.
-Хорда к соседу не годится: на изгибе крайний камень к ней наклонён, и крапан ушёл бы с его плоскости.
+Конец ряда: P + dir * (r + Start/End Offset). dir и Up — отражение крапана с другой стороны этого
+камня через его плоскость поперёк ряда (нормаль — ось X камня): ряд на изгибе продолжается с тем
+же изгибом, у крайнего камня крапана с обеих сторон на одной высоте и с одним наклоном.
+Прямо по оси X крапан на изгибе вставал выше остальных. Соседа нет — по оси X.
 Up — среднее осей Z двух камней, T — ход вдоль ряда, Across = Up x T.
 
 Внутрь и наружу: Across у всех зазоров смотрит в одну сторону относительно хода по ряду.
@@ -188,6 +190,13 @@ class B:
             self._set(n.inputs["Scale"] if op == "SCALE" else n.inputs[1], b)
         return n.outputs["Value"] if op in ("DISTANCE", "LENGTH", "DOT_PRODUCT") else n.outputs["Vector"]
 
+    def reflect(self, v, n, x, y):
+        """Отражение v через плоскость с нормалью n."""
+        node = self.node("ShaderNodeVectorMath", x, y, operation="REFLECT")
+        self.link(v, node.inputs[0])
+        self.link(n, node.inputs[1])
+        return node.outputs["Vector"]
+
     def cmp(self, op, a, b, x, y):
         n = self.node("FunctionNodeCompare", x, y, data_type="FLOAT", operation=op)
         self._set(self.enabled(n, "A"), a)
@@ -339,6 +348,8 @@ def build_group():
     nb_u = b.switch("VECTOR", back, cap.outputs["Next Up"], cap.outputs["Prev Up"], 2920, -160)
     nb_r = b.switch("FLOAT", back, cap.outputs["Next R"], cap.outputs["Prev R"], 2920, -340)
     ok = b.switch("BOOLEAN", back, cap.outputs["Next OK"], cap.outputs["Prev OK"], 2920, -520)
+    ot_u = b.switch("VECTOR", back, cap.outputs["Prev Up"], cap.outputs["Next Up"], 2920, 580)
+    ot_ok = b.switch("BOOLEAN", back, cap.outputs["Prev OK"], cap.outputs["Next OK"], 2920, 760)
 
     # конец ряда в понятиях исходной кривой: у зеркальной копии вперёд и назад меняются местами
     mirrored = b.cmp("LESS_THAN", b.named(ATTR_MIRROR, "FLOAT", 2700, -240).outputs["Attribute"], 0.0, 2920, -700)
@@ -352,12 +363,15 @@ def build_group():
     b.link(dup.outputs["Geometry"], cut.inputs["Geometry"])
     b.link(b.boolean("NOT", keep, None, 3700, -520), cut.inputs["Selection"])
 
-    # направление от камня: к соседу или, на конце ряда, ось X камня наружу от соседа
+    # направление от камня: к соседу или, на конце ряда, отражение направления на соседа сзади
     to_nb = b.vmath("NORMALIZE", b.vmath("SUBTRACT", nb_p, pos, 3140, 200), None, 3320, 200)
     stone_x = b.named(ATTR_ALONG, "FLOAT_VECTOR", 2920, 400).outputs["Attribute"]
     outside = b.vmath("DOT_PRODUCT", stone_x, b.vmath("SUBTRACT", pos, ot_p, 3140, 20), 3320, 20)
     away = b.vmath("SCALE", stone_x, b.math("SIGN", outside, None, 3500, 20), 3680, 20)
-    dirv = b.switch("VECTOR", ok, away, to_nb, 3500, 200)
+    to_ot = b.vmath("NORMALIZE", b.vmath("SUBTRACT", ot_p, pos, 3140, 400), None, 3320, 400)
+    mirror_dir = b.reflect(to_ot, stone_x, 3500, 400)
+    end_dir = b.switch("VECTOR", ot_ok, away, mirror_dir, 3860, 400)
+    dirv = b.switch("VECTOR", ok, end_dir, to_nb, 3500, 200)
 
     gap = b.math("SUBTRACT", b.vmath("DISTANCE", nb_p, pos, 3140, -160), rad, 3320, -160)
     half = b.math("MULTIPLY", b.math("SUBTRACT", gap, nb_r, 3500, -160), 0.5, 3680, -160)
@@ -366,7 +380,9 @@ def build_group():
     site = b.vmath("ADD", pos, b.vmath("SCALE", dirv, along, 4220, -160), 4400, -160)
 
     both = b.vmath("NORMALIZE", b.vmath("ADD", up, nb_u, 4040, -340), None, 4220, -340)
-    site_up = b.switch("VECTOR", ok, up, both, 4400, -340)
+    back_up = b.vmath("NORMALIZE", b.vmath("ADD", up, ot_u, 3140, 580), None, 3320, 580)
+    end_up = b.switch("VECTOR", ot_ok, up, b.reflect(back_up, stone_x, 3500, 580), 3860, 580)
+    site_up = b.switch("VECTOR", ok, end_up, both, 4400, -340)
     # размеры камней по ходу T: сзади — этот камень, спереди — сосед (на конце ряда — тот же)
     nb_s = b.switch("FLOAT", back, cap.outputs["Next S"], cap.outputs["Prev S"], 4040, -1240)
     front_s = b.switch("FLOAT", ok, size, nb_s, 4220, -1240)
