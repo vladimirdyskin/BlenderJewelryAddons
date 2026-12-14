@@ -13,6 +13,7 @@ SUITE_SUBMODULES = (
     "gn_instance_face",
     "hires_snapshot",
     "link_gems",
+    "jc_gem_instances",
     "gn_subdivide_x",
     "curve_symmetry",
     "design_report_png",
