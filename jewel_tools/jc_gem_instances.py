@@ -5,7 +5,7 @@
 # с Stone Material (и с Squareness / Corner / Taper Angle) камень — инстанс копии меша, такого JewelCraft
 # не видит. Модуль подменяет iter_gems: к камням JewelCraft добавляются инстансы с атрибутом gem_r > 0,
 # у которых ссылка — геометрия, а не объект. Огранка — "gem" объекта с именем этой геометрии (Unit Pear,
-# RWPRound, свой Diam), иначе атрибут gem_cut; цвет в отчёте — первый непустой материал меша камня; размер —
+# RWPRound, свой Diam), иначе атрибут gem_cut; цвет в отчёте — материал, которым покрашены грани камня; размер —
 # габарит меша камня на масштаб инстанса. Сцена и файлы JewelCraft не меняются.
 
 from __future__ import annotations
@@ -26,6 +26,23 @@ class _Slot:
         self.name = name
 
 
+def _face_material(mesh):
+    """Материал, которым покрашено больше всего граней камня.
+
+    Set Material дописывает материал в конец списка и переводит на него грани, а свой материал
+    исходника (у Unit Cushion — слот 0) остаётся в списке первым, хотя гранями уже не занят.
+    """
+    mats = mesh.materials
+    count = len(mesh.polygons)
+    if count and len(mats) > 1:
+        index = [0] * count
+        mesh.polygons.foreach_get("material_index", index)
+        for i in sorted(set(index), key=index.count, reverse=True):
+            if i < len(mats) and mats[i] is not None:
+                return mats[i]
+    return next((m for m in mats if m is not None), None)
+
+
 class _GemProxy:
     """Объект-камень для JewelCraft: только чтение, меш — геометрия инстанса."""
 
@@ -40,8 +57,7 @@ class _GemProxy:
         self.name = instancer.name
         self.session_uid = instancer.session_uid
         self.data = instancer.data
-        # первый непустой: у RWPRound пустой слот 0, Set Material дописывает материал вторым
-        mat = next((m for m in mesh.materials if m is not None), None)
+        mat = _face_material(mesh)
         self.material_slots = [_Slot(mat.name)] if mat is not None else []
         co = [v.co for v in mesh.vertices]
         lo = [min(c[i] for c in co) for i in range(3)]
