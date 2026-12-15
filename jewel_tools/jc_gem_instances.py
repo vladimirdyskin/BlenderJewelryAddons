@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 
 import bpy
@@ -157,6 +158,21 @@ def _jewelcraft_asset():
     for name, module in list(sys.modules.items()):
         if name.endswith(".lib.asset") and "jewelcraft" in name and hasattr(module, "iter_gems"):
             return name[: -len(".lib.asset")], module
+    # JewelCraft импортирует lib.asset лениво, внутри операторов: после запуска Blender модуля ещё нет,
+    # и подменять нечего, пока не включат Gem Map — а он возьмёт уже неподменённый iter_gems.
+    # Импортируем сами, но только у включённого аддона: модуль, импортированный до включения,
+    # Blender сочтёт изменившимся на диске и перезагрузит со всеми подмодулями.
+    for pkg in bpy.context.preferences.addons.keys():
+        if pkg.rsplit(".", 1)[-1] != "jewelcraft":
+            continue
+        if not getattr(sys.modules.get(pkg), "__addon_enabled__", False):
+            continue
+        try:
+            module = importlib.import_module(pkg + ".lib.asset")
+        except Exception:
+            continue
+        if hasattr(module, "iter_gems"):
+            return pkg, module
     return None, None
 
 
