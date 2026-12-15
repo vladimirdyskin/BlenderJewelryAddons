@@ -30,12 +30,23 @@ Scroll Ornament — объёмный ювелирный завиток по кр
        спинки (x = +-1) — стенка строго вертикальна при любом числе точек.
     5. Merge by Distance (Connected, только кольцо кончика) закрывает кончики.
        End Segments = 0 — плоский срез (Fill Caps).
-    6. Shade Smooth; острые рёбра — где угол между гранями > 60 градусов и где
+    6. Mirror: половина отражается через локальную плоскость YZ (X = 0) и сваривается
+       с отражением в одно тело. Сторона, которая остаётся, — та, где середина сплайна.
+       Вершина, зашедшая за плоскость, сдвигается вдоль касательной своего сечения
+       точно на плоскость (стык «на ус»: у прямого участка все дорожки сходятся в свои
+       точки пересечения с плоскостью). Конец сплайна ближе полуширины к плоскости —
+       стык: кончик там не скругляется, крайнее сечение целиком ложится на плоскость
+       (недотянутая кривая дотягивается по касательной). Грани, оказавшиеся в плоскости
+       (торцы, схлопнутые кольца), удаляются, шов сваривает Merge by Distance.
+       Сдвиг ограничен 4 полуширинами: если кривая идёт почти вдоль плоскости,
+       остаток добирается сдвигом по X.
+    7. Shade Smooth; острые рёбра — где угол между гранями > 60 градусов и где
        третья компонента вектора сечения равна -1 (гребень, верх стенки у
        невыпуклых скатов): гребень остаётся острым и на плоской широкой ленте.
 
 «Вверх» — локальная Z объекта, наклон (Tilt) кривой не учитывается. Несколько
 сплайнов дают отдельные замкнутые тела, перекрытия между ними не склеиваются.
+Острый угол внутри одного сплайна (Vector-ручки) не обрабатывается — только стык у зеркала.
 
 Интерфейс группы:
     Curve             — вход
@@ -48,6 +59,7 @@ Scroll Ornament — объёмный ювелирный завиток по кр
     Step              — шаг сечений вдоль кривой
     Profile Segments  — точек в сечении (округляется вверх до кратного 4)
     End Segments      — колец в скруглённом кончике, 0 = плоский срез
+    Mirror            — зеркало через локальную X = 0 со сваркой половин
 
 Скрипт идемпотентен: повторный запуск пересобирает узлы группы с тем же именем;
 сокеты интерфейса только добавляются, если их нет — значения на модификаторах
@@ -76,6 +88,9 @@ SECTIONS = ["Dome", "Oval", "Rounded Rectangle", "Rectangle + Dome", "Rectangle 
 BULGE_BASE = 2.5       # Slope Bulge = +-1 -> показатель ската 1 / 2.5 и 2.5
 SHARP_ANGLE = pi / 3   # ребро острее этого угла между гранями — sharp
 MERGE_DIST = 1e-5
+PLANE_EPS = 1e-5       # ближе этого к плоскости зеркала — «на плоскости»
+SEAM_DIST = 1e-4       # сварка шва зеркала
+SLIDE_LIMIT = 4.0      # сдвиг на плоскость вдоль касательной — не дальше стольких полуширин
 
 # (имя, тип, default, min, max, subtype, подсказка)
 SOCKETS = [
@@ -93,6 +108,8 @@ SOCKETS = [
     ("Profile Segments", "NodeSocketInt", 16, 8, 128, None,
      "Points in the cross-section (rounded up to a multiple of 4)"),
     ("End Segments", "NodeSocketInt", 6, 0, 32, None, "Rings in the rounded tip; 0 = flat cut"),
+    ("Mirror", "NodeSocketBool", False, None, None, None,
+     "Mirror across local X = 0; parts crossing the plane are cut on it and the halves are welded"),
 ]
 
 
@@ -179,6 +196,20 @@ def build_group(name=GROUP_NAME):
         put(n.inputs["True"], true_v)
         return n.outputs[0]
 
+    def vswitch(cond, false_v, true_v, label=""):
+        n = nodes.new("GeometryNodeSwitch")
+        n.input_type, n.hide, n.label = "VECTOR", True, label
+        put(n.inputs["Switch"], cond)
+        put(n.inputs["False"], false_v)
+        put(n.inputs["True"], true_v)
+        return n.outputs[0]
+
+    def sep_xyz(v):
+        n = nodes.new("ShaderNodeSeparateXYZ")
+        n.hide = True
+        links.new(v, n.inputs[0])
+        return n.outputs
+
     def xyz(x=None, y=None, z=None, label=""):
         n = nodes.new("ShaderNodeCombineXYZ")
         n.hide, n.label = True, label
@@ -215,11 +246,24 @@ def build_group(name=GROUP_NAME):
     L = nodes.new("GeometryNodeSplineLength").outputs["Length"]
     cyc = nodes.new("GeometryNodeInputSplineCyclic").outputs[0]
     idx = nodes.new("GeometryNodeInputIndex").outputs[0]
-    r0 = sample_curve("FACTOR", radius, 0.0, idx, "radius at start").outputs["Value"]
-    r1 = sample_curve("FACTOR", radius, 1.0, idx, "radius at end").outputs["Value"]
-    has_cap = math("MULTIPLY", math("SUBTRACT", 1.0, cyc), math("GREATER_THAN", eseg, 0.5), "open spline & round tips")
-    c0r = switch(has_cap, 0.0, math("MULTIPLY", r0, half_w))
-    c1r = switch(has_cap, 0.0, math("MULTIPLY", r1, half_w))
+    mirror = gi.outputs["Mirror"]
+    e0 = sample_curve("FACTOR", radius, 0.0, idx, "spline start")
+    e1 = sample_curve("FACTOR", radius, 1.0, idx, "spline end")
+    r0, r1 = e0.outputs["Value"], e1.outputs["Value"]
+    is_open = math("SUBTRACT", 1.0, cyc, "open spline")
+    # зеркало: остаётся сторона, где середина сплайна; конец ближе полуширины к плоскости — стык
+    mid = sample_curve("FACTOR", radius, 0.5, idx, "spline middle")
+    sgn = switch(math("LESS_THAN", sep_xyz(mid.outputs["Position"])["X"], 0.0), 1.0, -1.0, "kept side: +1 / -1")
+    join = []
+    for e, r_end, nm in ((e0, r0, "start"), (e1, r1, "end")):
+        near = math("LESS_THAN", math("MULTIPLY", sep_xyz(e.outputs["Position"])["X"], sgn),
+                    math("ADD", math("MULTIPLY", r_end, half_w), PLANE_EPS), "%s within half width of the plane" % nm)
+        join.append(math("MULTIPLY", math("MULTIPLY", mirror, is_open), near, "join %s to the mirror plane" % nm))
+    round_tips = math("MULTIPLY", is_open, math("GREATER_THAN", eseg, 0.5), "open spline & round tips")
+    cap0 = math("MULTIPLY", round_tips, math("SUBTRACT", 1.0, join[0]), "round tip at start")
+    cap1 = math("MULTIPLY", round_tips, math("SUBTRACT", 1.0, join[1]), "round tip at end")
+    c0r = switch(cap0, 0.0, math("MULTIPLY", r0, half_w))
+    c1r = switch(cap1, 0.0, math("MULTIPLY", r1, half_w))
     # кончики вместе не длиннее 90% сплайна
     k = math("MINIMUM", 1.0, math("DIVIDE", math("MULTIPLY", L, 0.9), math("MAXIMUM", math("ADD", c0r, c1r), 1e-9)),
              "fit tips")
@@ -227,13 +271,16 @@ def build_group(name=GROUP_NAME):
     c1 = math("MULTIPLY", c1r, k, "tip length end")
     body = math("SUBTRACT", math("SUBTRACT", L, c0), c1, "body length")
     nb = math("MAXIMUM", 1.0, math("CEIL", math("DIVIDE", body, math("MAXIMUM", step, 1e-4))), "body segments")
-    nc = switch(has_cap, 0.0, eseg, "tip rings")
-    count = switch(cyc, math("ADD", math("ADD", nb, 1.0), math("MULTIPLY", nc, 2.0)), math("MAXIMUM", nb, 3.0),
+    nc0 = switch(cap0, 0.0, eseg, "tip rings at start")
+    nc1 = switch(cap1, 0.0, eseg, "tip rings at end")
+    count = switch(cyc, math("ADD", math("ADD", nb, 1.0), math("ADD", nc0, nc1)), math("MAXIMUM", nb, 3.0),
                    "ring count")
     geo1, a = capture(gi.outputs["Curve"], "CURVE", [
         ("FLOAT", "Length", L), ("FLOAT", "Tip Start", c0), ("FLOAT", "Tip End", c1),
-        ("FLOAT", "Body Segments", nb), ("FLOAT", "Tip Rings", nc),
-        ("INT", "Spline Index", idx), ("BOOLEAN", "Cyclic", cyc)], "per spline")
+        ("FLOAT", "Body Segments", nb), ("FLOAT", "Tip Rings Start", nc0), ("FLOAT", "Tip Rings End", nc1),
+        ("INT", "Spline Index", idx), ("BOOLEAN", "Cyclic", cyc),
+        ("FLOAT", "Side Sign", sgn), ("BOOLEAN", "Join Start", join[0]), ("BOOLEAN", "Join End", join[1])],
+        "per spline")
     res = nodes.new("GeometryNodeResampleCurve")
     res.inputs["Mode"].default_value = "Count"
     links.new(geo1, res.inputs["Curve"])
@@ -243,28 +290,33 @@ def build_group(name=GROUP_NAME):
     i = nodes.new("GeometryNodeSplineParameter").outputs["Index"]
     npts = nodes.new("GeometryNodeSplineLength").outputs["Point Count"]
     j = math("SUBTRACT", math("SUBTRACT", npts, 1.0), i, "index from end")
-    ncf = math("MAXIMUM", a["Tip Rings"], 1.0)
-    in_s = math("LESS_THAN", i, a["Tip Rings"], "in start tip")
-    in_e = math("LESS_THAN", j, a["Tip Rings"], "in end tip")
-    th_s = math("MULTIPLY", math("DIVIDE", i, ncf), pi / 2)
-    th_e = math("MULTIPLY", math("DIVIDE", j, ncf), pi / 2)
+    in_s = math("LESS_THAN", i, a["Tip Rings Start"], "in start tip")
+    in_e = math("LESS_THAN", j, a["Tip Rings End"], "in end tip")
+    th_s = math("MULTIPLY", math("DIVIDE", i, math("MAXIMUM", a["Tip Rings Start"], 1.0)), pi / 2)
+    th_e = math("MULTIPLY", math("DIVIDE", j, math("MAXIMUM", a["Tip Rings End"], 1.0)), pi / 2)
     s_s = math("MULTIPLY", a["Tip Start"], math("SUBTRACT", 1.0, math("COSINE", th_s)))
     s_e = math("SUBTRACT", a["Length"], math("MULTIPLY", a["Tip End"], math("SUBTRACT", 1.0, math("COSINE", th_e))))
     body_c = math("SUBTRACT", math("SUBTRACT", a["Length"], a["Tip Start"]), a["Tip End"])
     s_open = math("ADD", a["Tip Start"],
-                  math("MULTIPLY", math("DIVIDE", math("SUBTRACT", i, a["Tip Rings"]), a["Body Segments"]), body_c))
+                  math("MULTIPLY", math("DIVIDE", math("SUBTRACT", i, a["Tip Rings Start"]), a["Body Segments"]), body_c))
     s_cyc = math("MULTIPLY", math("DIVIDE", i, npts), a["Length"])
     s = switch(in_s, switch(in_e, switch(a["Cyclic"], s_open, s_cyc), s_e), s_s, "length along spline")
     m = switch(in_s, switch(in_e, 1.0, math("SINE", th_e)), math("SINE", th_s), "tip factor")
     smp = sample_curve("LENGTH", radius, s, a["Spline Index"], "sample original curve")
     side = vmath("NORMALIZE", vmath("CROSS_PRODUCT", (0.0, 0.0, 1.0), smp.outputs["Tangent"]), label="side (in XY)")
-    hw = math("MULTIPLY", math("MULTIPLY", smp.outputs["Value"], half_w), m, "half width = radius * W/2")
+    hw_full = math("MULTIPLY", smp.outputs["Value"], half_w, "half width without tip factor")
+    hw = math("MULTIPLY", hw_full, m, "half width = radius * W/2")
     ht = math("MULTIPLY", T, m, "height (no radius!)")
     tip = math("MAXIMUM", math("MULTIPLY", in_s, math("LESS_THAN", i, 0.5)),
                math("MULTIPLY", in_e, math("LESS_THAN", j, 0.5)), "tip point")
+    # крайнее сечение у стыка с зеркалом целиком ложится на плоскость
+    on_seam = math("MAXIMUM", math("MULTIPLY", a["Join Start"], math("LESS_THAN", i, 0.5)),
+                   math("MULTIPLY", a["Join End"], math("LESS_THAN", j, 0.5)), "end ring on the mirror plane")
     geo2, b = capture(res.outputs["Curve"], "POINT", [
         ("VECTOR", "Center", smp.outputs["Position"]), ("VECTOR", "Side", side),
-        ("FLOAT", "Half Width", hw), ("FLOAT", "Height", ht), ("BOOLEAN", "Tip", tip)], "per ring")
+        ("FLOAT", "Half Width", hw), ("FLOAT", "Height", ht), ("BOOLEAN", "Tip", tip),
+        ("VECTOR", "Tangent", smp.outputs["Tangent"]), ("FLOAT", "Slide Limit", math("MULTIPLY", hw_full, SLIDE_LIMIT)),
+        ("BOOLEAN", "On Seam", on_seam), ("FLOAT", "Side Sign", a["Side Sign"])], "per ring")
 
     # ---------- 3. профиль ----------
     circ = nodes.new("GeometryNodeCurvePrimitiveCircle")
@@ -340,6 +392,15 @@ def build_group(name=GROUP_NAME):
     pos = vmath("ADD", vmath("ADD", b["Center"],
                              vmath("SCALE", b["Side"], scale=math("MULTIPLY", sec.outputs["X"], b["Half Width"]))),
                 up, label="final position")
+    # зеркало: вершина за плоскостью (и всё крайнее сечение у стыка) едет вдоль касательной на плоскость
+    xs = math("MULTIPLY", sep_xyz(pos)["X"], b["Side Sign"], "distance into the kept side")
+    tx = math("MULTIPLY", sep_xyz(b["Tangent"])["X"], b["Side Sign"], "tangent across the plane")
+    tx_safe = switch(math("LESS_THAN", math("ABSOLUTE", tx), 1e-3), tx, 1e-3, "no division by zero")
+    lim = b["Slide Limit"]
+    slide = clamp(math("DIVIDE", math("MULTIPLY", xs, -1.0), tx_safe), math("MULTIPLY", lim, -1.0), lim, "slide along tangent")
+    slid = sep_xyz(vmath("ADD", pos, vmath("SCALE", b["Tangent"], scale=slide)))
+    to_plane = math("MULTIPLY", mirror, math("MAXIMUM", math("LESS_THAN", xs, 0.0), b["On Seam"]), "move to the mirror plane")
+    pos = vswitch(to_plane, pos, xyz(0.0, slid["Y"], slid["Z"]), "position with mirror cut")
     setp = nodes.new("GeometryNodeSetPosition")
     links.new(c2m.outputs["Mesh"], setp.inputs["Geometry"])
     links.new(pos, setp.inputs["Position"])
@@ -350,10 +411,39 @@ def build_group(name=GROUP_NAME):
     links.new(setp.outputs["Geometry"], mrg.inputs["Geometry"])
     links.new(b["Tip"], mrg.inputs["Selection"])
 
-    # ---------- 5. сглаживание и острые рёбра ----------
+    # ---------- 5. зеркало: грани в плоскости убрать, половину отразить, шов сварить ----------
+    # за плоскостью вершин уже нет, поэтому центр грани на плоскости = вся грань в плоскости
+    fpos = nodes.new("GeometryNodeInputPosition").outputs[0]
+    dele = nodes.new("GeometryNodeDeleteGeometry")
+    dele.domain, dele.mode, dele.label = "FACE", "ALL", "faces in the mirror plane"
+    links.new(mrg.outputs["Geometry"], dele.inputs["Geometry"])
+    links.new(math("LESS_THAN", math("ABSOLUTE", sep_xyz(fpos)["X"]), PLANE_EPS, "face in the plane"), dele.inputs["Selection"])
+    flip_x = nodes.new("GeometryNodeTransform")
+    flip_x.label = "mirror X"
+    flip_x.inputs["Scale"].default_value = (-1.0, 1.0, 1.0)
+    links.new(dele.outputs["Geometry"], flip_x.inputs["Geometry"])
+    flip_f = nodes.new("GeometryNodeFlipFaces")
+    links.new(flip_x.outputs["Geometry"], flip_f.inputs["Mesh"])
+    both = nodes.new("GeometryNodeJoinGeometry")
+    links.new(dele.outputs["Geometry"], both.inputs["Geometry"])
+    links.new(flip_f.outputs["Mesh"], both.inputs["Geometry"])
+    weld = nodes.new("GeometryNodeMergeByDistance")
+    weld.label = "weld mirror seam"
+    weld.inputs["Mode"].default_value = "All"
+    weld.inputs["Distance"].default_value = SEAM_DIST
+    links.new(both.outputs["Geometry"], weld.inputs["Geometry"])
+    spos = nodes.new("GeometryNodeInputPosition").outputs[0]
+    links.new(math("LESS_THAN", math("ABSOLUTE", sep_xyz(spos)["X"]), SEAM_DIST, "seam vertex"), weld.inputs["Selection"])
+    msw_geo = nodes.new("GeometryNodeSwitch")
+    msw_geo.input_type, msw_geo.label = "GEOMETRY", "mirror on / off"
+    links.new(mirror, msw_geo.inputs["Switch"])
+    links.new(mrg.outputs["Geometry"], msw_geo.inputs["False"])
+    links.new(weld.outputs["Geometry"], msw_geo.inputs["True"])
+
+    # ---------- 6. сглаживание и острые рёбра ----------
     sm = nodes.new("GeometryNodeSetShadeSmooth")
     sm.domain = "FACE"
-    links.new(mrg.outputs["Geometry"], sm.inputs[0])
+    links.new(msw_geo.outputs["Output"], sm.inputs[0])
     ang = nodes.new("GeometryNodeInputMeshEdgeAngle")
     sh = nodes.new("GeometryNodeSetShadeSmooth")
     sh.domain = "EDGE"
