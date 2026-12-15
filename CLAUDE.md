@@ -245,6 +245,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   `Face Rotation` ставит ось X объекта); `Offset Z` — сдвиг вдоль нормали фасеты. Кольцо читается с его модификаторами: Bevel дробит фасету на
   грани с теми же атрибутами, поэтому точки сливаются Merge by Distance — одна грань на фасету.
   Мастер-версии обеих — ассеты в `MyAssets.blend` (MyAsset), обновлять `publish()` из скрипта на этом файле.
+- `tools/nodes/gn_groups_from_library.py` — `main(names)`: группы открытого файла заменить мастерами из
+  `MyAssets.blend`; значения на модификаторах переносятся по именам, дубли помощников (`Unit …`, `Outline …`)
+  убираются. Нужен, когда мастер в библиотеке новее сборщика в репозитории (доработан на другом Mac и не
+  запушен): библиотека приходит через iCloud сама, сборщики — только через git. Из отстающего репозитория
+  `publish()` не запускать — затрёт мастер.
 - `local/old/gn_instance_face_build.py` — графы «Instance Face» / «My Instance Face» (в аддоне — кнопка Rebuild Instance Face).
 
 # Открытая задача: Gems List on Curve
