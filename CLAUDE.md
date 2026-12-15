@@ -199,7 +199,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     камней, поэтому расчёт в Object Info Original, в конце Transform Geometry матрицей
     `Transform` у Object Info Relative. Помощники сборки берёт из `gn_prongs_build.py`;
     камни с соседями (`stone_rows`) и перенос в свои координаты (`to_self_space`) — общие
-    с `My_Gem_Channel`.
+    с `My_Gem_Channel`. Объект без `gem_*` (камни от `My Instance Face`, например `Diams` на
+    `My_Facet_Faces`) тоже годится: камень — каждый инстанс, вложенный инстанс объекта с его масштабом
+    разворачивается на уровень (Realize Instances, Realize All выкл., Depth 1 — при 0 узел ничего
+    не делает), катер получает полную матрицу камня; вверх и вдоль — оси Z и X, радиус — по
+    Instance Bounds, порядок соседей для Gap Cutter — по индексу инстанса.
   - `tools/nodes/gn_gem_channel_build.py` — `My_Gem_Channel` (`setup(stones, values=...)`): просвет —
     сплошной замкнутый катер вдоль ряда. Путь Catmull-Rom через центры камней, куски рвутся по
     `Max Gap`, за крайними камнями — `Extend`; сечение — скруглённый прямоугольник `Width` × `Height`
@@ -231,10 +235,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   совпавшие вершины сливает Merge by Distance, все грани плоские. Мастер-версия — в `MyAssets.blend`.
 - `tools/nodes/gn_facet_ring_build.py` — группа `My_Facet_Ring`: гранёное обручальное кольцо (снаружи плоские
   ромбы и треугольники, внутри цилиндр), ось по Y, один замкнутый меш без Boolean. Входы Inner Diameter,
-  Thickness (до центра ромба), Width, Segment Size (длина ромба по окружности; число сегментов целое и
-  не меньше, чем нужно, чтобы на краю осталось 0.15 Thickness металла). Боковины и цилиндр — Grid,
+  Thickness (до центра ромба), Width, Segment Size (длина ромба по окружности), Count (0 — число сегментов
+  по Segment Size); число сегментов не меньше, чем нужно, чтобы на краю осталось 0.15 Thickness металла. Боковины и цилиндр — Grid,
   ромбы и треугольники — многоугольники Mesh Circle, вершины формулой по индексу + Merge by Distance.
-  Мастер-версия — ассет в `MyAssets.blend` (MyAsset), обновлять `publish()` из скрипта на этом файле.
+  На гранях-фасетах атрибуты (домен FACE, координаты кольца): `facet` (1 ромб, 2/3 треугольник со стороны
+  +Y/−Y), `facet_center` (у треугольника — центр вписанной окружности), `facet_up`, `facet_along`, `facet_r`.
+  В том же скрипте `My_Facet_Faces` (`setup_faces(ring)`) — на отдельном объекте, вход `Ring`: квадратные
+  грани-носители в центрах фасет под `My Instance Face` (первая сторона грани — вдоль кольца, по ней
+  `Face Rotation` ставит ось X объекта); `Offset Z` — сдвиг вдоль нормали фасеты. Кольцо читается с его модификаторами: Bevel дробит фасету на
+  грани с теми же атрибутами, поэтому точки сливаются Merge by Distance — одна грань на фасету.
+  Мастер-версии обеих — ассеты в `MyAssets.blend` (MyAsset), обновлять `publish()` из скрипта на этом файле.
 - `local/old/gn_instance_face_build.py` — графы «Instance Face» / «My Instance Face» (в аддоне — кнопка Rebuild Instance Face).
 
 # Открытая задача: Gems List on Curve
