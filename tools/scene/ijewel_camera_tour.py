@@ -58,7 +58,8 @@ EDIT = [
     ("03 Pendant A", 113, True), ("04 Pendant B", 213, False),
     ("05 Ring Row A", 214, True), ("06 Ring Row B", 314, False),
     ("07 Earrings A", 315, True), ("08 Earrings B", 415, False),
-    ("09 Final", 490, False),  # отъезд на кольцо; петля — склейка на 01
+    ("09 Final", 490, False),  # отъезд на кольцо
+    ("09 Final", 528, False),  # задержка на финале 1.5 с (38 кадров); петля — склейка на 01
 ]
 
 
