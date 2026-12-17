@@ -45,6 +45,10 @@ Inner/Outer Offset и Scale XY — своей стороны.
 
 Чтобы убрать одну сторону, поставьте ей Scale XY = 0.
 
+Inner/Outer Bottom Offset: вершины группы Bottom объекта Prongs сдвигаются по Z крапана на
+вес * сдвиг (в единицах объекта, до Scale Z): минус — низ ниже, крапан длиннее. Нет группы — без сдвига.
+Два меша (наружный и внутренний), крапан берёт свой по стороне (Pick Instance).
+
 Scale by Stone: размеры крапана заданы для камня размером 1 и умножаются на размер камня
 (атрибут gem_size от My_Gems_Curve; нет атрибута — 1): Scale XY, Scale Z, Inner/Outer Offset,
 Z Offset. В зазоре — среднее двух соседних камней, на конце ряда — крайний камень.
@@ -74,6 +78,7 @@ ATTR_ALONG = "gem_along"
 ATTR_R = "gem_r"
 ATTR_MIRROR = "gem_mirror"
 ATTR_SIZE = "gem_size"
+BOTTOM_GROUP = "Bottom"  # группа вершин низа крапана в объекте Prongs
 
 # (имя, тип, default, min, max, панель, subtype)
 SOCKETS = [
@@ -85,9 +90,11 @@ SOCKETS = [
     ("Inner Offset", "NodeSocketFloat", 0.4, None, None, "Inner", None),
     ("Inner Scale XY", "NodeSocketFloat", 1.0, 0.0, None, "Inner", None),
     ("Inner Along Offset", "NodeSocketFloat", 0.0, None, None, "Inner", None),
+    ("Inner Bottom Offset", "NodeSocketFloat", 0.0, None, None, "Inner", None),
     ("Outer Offset", "NodeSocketFloat", 0.4, None, None, "Outer", None),
     ("Outer Scale XY", "NodeSocketFloat", 1.0, 0.0, None, "Outer", None),
     ("Outer Along Offset", "NodeSocketFloat", 0.0, None, None, "Outer", None),
+    ("Outer Bottom Offset", "NodeSocketFloat", 0.0, None, None, "Outer", None),
     ("Scale Z", "NodeSocketFloat", 1.0, 0.0, None, "Prong", None),
     ("Z Offset", "NodeSocketFloat", 0.0, None, None, "Prong", None),
     ("Prong Tilt", "NodeSocketFloat", 0.0, None, None, "Prong", "ANGLE"),
@@ -505,9 +512,23 @@ def build_group():
     b.link(info.outputs["Geometry"], mat.inputs["Geometry"])
     b.link(b.g("Metal Material"), mat.inputs["Material"])
 
+    # Bottom Offset своей стороны: вершины группы Bottom сдвигаются по Z крапана (вес * сдвиг),
+    # два меша — наружный (0) и внутренний (1), Pick Instance по стороне
+    bottom = b.named(BOTTOM_GROUP, "FLOAT", 7400, -1000).outputs["Attribute"]
+    protos = b.node("GeometryNodeGeometryToInstance", 7800, -820)
+    for i, sock in enumerate(("Outer Bottom Offset", "Inner Bottom Offset")):
+        lift = b.node("ShaderNodeCombineXYZ", 7400, -1160 - 180 * i)
+        b.link(b.math("MULTIPLY", bottom, b.g(sock), 7200, -1160 - 180 * i), lift.inputs["Z"])
+        sp = b.node("GeometryNodeSetPosition", 7600, -820 - 180 * i)
+        b.link(mat.outputs["Geometry"], sp.inputs["Geometry"])
+        b.link(lift.outputs["Vector"], sp.inputs["Offset"])
+        b.link(sp.outputs["Geometry"], protos.inputs["Geometry"])
+
     iop = b.node("GeometryNodeInstanceOnPoints", 7980, 200)
     b.link(place.outputs["Geometry"], iop.inputs["Points"])
-    b.link(mat.outputs["Geometry"], iop.inputs["Instance"])
+    b.link(protos.outputs["Instances"], iop.inputs["Instance"])
+    iop.inputs["Pick Instance"].default_value = True
+    b.link(b.switch("INT", inner, 0, 1, 7800, -1000), iop.inputs["Instance Index"])
     b.link(rot.outputs["Rotation"], iop.inputs["Rotation"])
     b.link(scale.outputs["Vector"], iop.inputs["Scale"])
     # атрибуты камней остались на точках и перешли на крапана: иначе их примут за камни
