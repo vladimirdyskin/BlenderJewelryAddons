@@ -45,7 +45,7 @@ Inner/Outer Offset и Scale XY — своей стороны.
 
 Чтобы убрать одну сторону, поставьте ей Scale XY = 0.
 
-Inner/Outer Bottom Offset: вершины группы Bottom объекта Prongs сдвигаются по Z крапана на
+Inner/Outer Bottom Offset: вершины группы Bottom (или bottom) объекта Prongs сдвигаются по Z крапана на
 вес * сдвиг (в единицах объекта, до Scale Z): минус — низ ниже, крапан длиннее. Нет группы — без сдвига.
 Два меша (наружный и внутренний), крапан берёт свой по стороне (Pick Instance).
 
@@ -78,7 +78,7 @@ ATTR_ALONG = "gem_along"
 ATTR_R = "gem_r"
 ATTR_MIRROR = "gem_mirror"
 ATTR_SIZE = "gem_size"
-BOTTOM_GROUP = "Bottom"  # группа вершин низа крапана в объекте Prongs
+BOTTOM_GROUPS = ("Bottom", "bottom")  # группа вершин низа крапана в объекте Prongs (имя в любом регистре из двух)
 
 # (имя, тип, default, min, max, панель, subtype)
 SOCKETS = [
@@ -514,7 +514,8 @@ def build_group():
 
     # Bottom Offset своей стороны: вершины группы Bottom сдвигаются по Z крапана (вес * сдвиг),
     # два меша — наружный (0) и внутренний (1), Pick Instance по стороне
-    bottom = b.named(BOTTOM_GROUP, "FLOAT", 7400, -1000).outputs["Attribute"]
+    bottom = b.math("MAXIMUM", b.named(BOTTOM_GROUPS[0], "FLOAT", 7000, -1000).outputs["Attribute"],
+                    b.named(BOTTOM_GROUPS[1], "FLOAT", 7000, -1160).outputs["Attribute"], 7200, -1000)
     protos = b.node("GeometryNodeGeometryToInstance", 7800, -820)
     for i, sock in enumerate(("Outer Bottom Offset", "Inner Bottom Offset")):
         lift = b.node("ShaderNodeCombineXYZ", 7400, -1160 - 180 * i)
