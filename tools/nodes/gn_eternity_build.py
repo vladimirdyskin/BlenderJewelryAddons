@@ -33,6 +33,9 @@ Prong / Link не указаны (пустой Bounding Box) — строятс�
         (наружу), crease: рёбра вдоль оси кольца — Link Crease, остальные 1 -> Subdivision 3.
         Центр — на полшага, радиус R + Link Offset; Link Rotation не участвует.
     Metal Material — на построенные корзинку и перемычку (на камень не ставится).
+    Smooth Angle — автосмут их же: рёбра с углом не больше Smooth Angle гладкие, остальные
+        острые, грани гладкие (Smooth by Angle с Ignore Sharpness). Камень не трогается:
+        Set Shade Smooth на камне ломает ссылку на объект для JewelCraft.
 
 На точках камней до инстансов — атрибуты gem_order, gem_up, gem_along, gem_r, gem_size,
 gem_mirror (см. tools/nodes/gn_gems_curve_build.py): по ним работает My_Gem_Cutters.
@@ -80,6 +83,8 @@ SOCKETS = [
     ("Link Length", "NodeSocketFloat", 1.795, 0.01, None, "Link", "DISTANCE"),
     ("Link Height", "NodeSocketFloat", 1.158, 0.01, None, "Link", "DISTANCE"),
     ("Link Crease", "NodeSocketFloat", 0.3, 0.0, 1.0, "Link", "FACTOR"),
+    # автосмут построенного металла (как модификатор Smooth by Angle)
+    ("Smooth Angle", "NodeSocketFloat", math.radians(30.0), 0.0, math.pi, None, "ANGLE"),
 ]
 
 
@@ -209,6 +214,17 @@ def build_group():
                 b._set(v.inputs[sock], val)
         return v.outputs[0]
 
+    def autosmooth(geo, x, y):
+        ang = b.node("GeometryNodeInputMeshEdgeAngle", x, y - 200)
+        sharp = b.node("GeometryNodeSetShadeSmooth", x + 200, y, domain="EDGE")
+        b.link(geo, sharp.inputs["Geometry"])
+        b.link(b.cmp("LESS_EQUAL", ang.outputs["Unsigned Angle"], b.g("Smooth Angle"), x, y - 400),
+               sharp.inputs["Shade Smooth"])
+        faces = b.node("GeometryNodeSetShadeSmooth", x + 400, y, domain="FACE")
+        b.link(sharp.outputs["Geometry"], faces.inputs["Geometry"])
+        faces.inputs["Shade Smooth"].default_value = True
+        return faces.outputs["Geometry"]
+
     # --- корзинка из параметров: твой конвейер Prong, в осях камня ---
     b.section("Basket")
     X0, Y0 = 0, -6000
@@ -261,7 +277,7 @@ def build_group():
     basket = b.node("GeometryNodeJoinGeometry", X0 + 2200, Y0)
     b.link(geo, basket.inputs["Geometry"])
     b.link(flip.outputs["Mesh"], basket.inputs["Geometry"])
-    basket_geo = basket.outputs["Geometry"]
+    basket_geo = autosmooth(basket.outputs["Geometry"], X0 + 2400, Y0)
 
     # --- перемычка из параметров: бокс -> Subdivision 3, как Cube ---
     b.section("Link Bar")
@@ -280,7 +296,7 @@ def build_group():
     st.inputs["Name"].default_value = "crease_edge"
     b.link(cube.outputs["Mesh"], st.inputs["Geometry"])
     b.link(crease, b.enabled(st, "Value"))
-    bar = subdiv(st.outputs["Geometry"], 3, X0 + 1600, Y0)
+    bar = autosmooth(subdiv(st.outputs["Geometry"], 3, X0 + 1600, Y0), X0 + 1800, Y0)
 
     # --- камни + gem_* на точках ---
     pts, frame, (cos, sin, idx) = ring("Stones", R, None, -800)
