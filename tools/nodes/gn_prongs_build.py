@@ -47,7 +47,7 @@ Inner/Outer Offset и Scale XY — своей стороны.
 
 Inner/Outer Bottom Offset: вершины группы Bottom (или bottom) объекта Prongs сдвигаются по Z крапана на
 вес * сдвиг (в единицах объекта, до Scale Z): минус — низ ниже, крапан длиннее. Нет группы — без сдвига.
-Два меша (наружный и внутренний), крапан берёт свой по стороне (Pick Instance).
+Свой меш на каждую сторону, два Instance on Points по стороне.
 
 Scale by Stone: размеры крапана заданы для камня размером 1 и умножаются на размер камня
 (атрибут gem_size от My_Gems_Curve; нет атрибута — 1): Scale XY, Scale Z, Inner/Outer Offset,
@@ -513,30 +513,30 @@ def build_group():
     b.link(b.g("Metal Material"), mat.inputs["Material"])
 
     # Bottom Offset своей стороны: вершины группы Bottom сдвигаются по Z крапана (вес * сдвиг),
-    # два меша — наружный (0) и внутренний (1), Pick Instance по стороне
+    # свой меш на каждую сторону, Instance on Points по выбору стороны (порядок входов
+    # multi-input у Geometry to Instance не гарантирован — поэтому два узла)
     bottom = b.math("MAXIMUM", b.named(BOTTOM_GROUPS[0], "FLOAT", 7000, -1000).outputs["Attribute"],
                     b.named(BOTTOM_GROUPS[1], "FLOAT", 7000, -1160).outputs["Attribute"], 7200, -1000)
-    protos = b.node("GeometryNodeGeometryToInstance", 7800, -820)
-    for i, sock in enumerate(("Outer Bottom Offset", "Inner Bottom Offset")):
+    join_sides = b.node("GeometryNodeJoinGeometry", 8100, 200)
+    for i, (sock, sel) in enumerate((("Inner Bottom Offset", inner),
+                                     ("Outer Bottom Offset", b.boolean("NOT", inner, None, 7800, -1400)))):
         lift = b.node("ShaderNodeCombineXYZ", 7400, -1160 - 180 * i)
         b.link(b.math("MULTIPLY", bottom, b.g(sock), 7200, -1160 - 180 * i), lift.inputs["Z"])
         sp = b.node("GeometryNodeSetPosition", 7600, -820 - 180 * i)
         b.link(mat.outputs["Geometry"], sp.inputs["Geometry"])
         b.link(lift.outputs["Vector"], sp.inputs["Offset"])
-        b.link(sp.outputs["Geometry"], protos.inputs["Geometry"])
-
-    iop = b.node("GeometryNodeInstanceOnPoints", 7980, 200)
-    b.link(place.outputs["Geometry"], iop.inputs["Points"])
-    b.link(protos.outputs["Instances"], iop.inputs["Instance"])
-    iop.inputs["Pick Instance"].default_value = True
-    b.link(b.switch("INT", inner, 0, 1, 7800, -1000), iop.inputs["Instance Index"])
-    b.link(rot.outputs["Rotation"], iop.inputs["Rotation"])
-    b.link(scale.outputs["Vector"], iop.inputs["Scale"])
+        iop = b.node("GeometryNodeInstanceOnPoints", 7980, 200 - 300 * i)
+        b.link(place.outputs["Geometry"], iop.inputs["Points"])
+        b.link(sel, iop.inputs["Selection"])
+        b.link(sp.outputs["Geometry"], iop.inputs["Instance"])
+        b.link(rot.outputs["Rotation"], iop.inputs["Rotation"])
+        b.link(scale.outputs["Vector"], iop.inputs["Scale"])
+        b.link(iop.outputs["Instances"], join_sides.inputs["Geometry"])
     # атрибуты камней остались на точках и перешли на крапана: иначе их примут за камни
     rm = b.node("GeometryNodeRemoveAttribute", 8200, 200)
     rm.inputs["Pattern Mode"].default_value = "Wildcard"
     rm.inputs["Name"].default_value = "gem_*"
-    b.link(iop.outputs["Instances"], rm.inputs["Geometry"])
+    b.link(join_sides.outputs["Geometry"], rm.inputs["Geometry"])
     # камни с объекта Stones: из его координат в координаты своего объекта
     rel = b.node("GeometryNodeObjectInfo", 8200, -200, transform_space="RELATIVE")
     b.link(b.g("Stones"), rel.inputs["Object"])
