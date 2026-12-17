@@ -32,28 +32,34 @@ EAR_L = Vector((-43.37, -4.26, 7.33))   # Pear_2ct, левая серьга
 EAR_R = Vector((-24.46, 4.86, 7.33))    # правая
 _EN = Vector((0.37, -0.93, 0.0))        # куда смотрят серьги
 
+# Вертикальное видео 9:16 (камера Sensor Fit по высоте, LENS 50)
+RES = (1080, 1920)
+
 # (имя, позиция, цель)
 SHOTS = [
-    ("01 Wide",          (-5, -165, 60),  (-4, 3, 9)),
-    ("02 Push In",       (-2, -95, 38),   (-2, 3, 9)),
+    # ряд не влезает в узкий кадр: проезд вдоль витрины спереди, от серёг к кулону
+    ("01 Pan A",         (-36, -72, 22),  (-36, 3, 14)),
+    ("02 Pan B",         (32, -72, 22),   (32, 3, 12)),
     ("03 Pendant A",     tuple(PEND + _rotz(_PN, -30) * 48 + Vector((0, 0, 6))), tuple(PEND)),
     ("04 Pendant B",     tuple(PEND + _rotz(_PN, 30) * 48 + Vector((0, 0, 6))),  tuple(PEND)),
     # ряд камней на шинке кольца (смотрят в +X) → вверх к центральному камню
     ("05 Ring Row A",    (21, 1, 9),      (9, 11, 3)),  # между кольцом и кулоном (x 10..25)
     ("06 Ring Row B",    (13, -24, 24),   tuple(RING_HEAD)),
-    # серьги смотрят в (0.37, −0.93): проезд вдоль пары спереди
-    ("07 Earrings A",    tuple(EAR_L + _EN * 45 + Vector((0, 0, 8))), tuple(EAR_L)),
-    ("08 Earrings B",    tuple(EAR_R + _EN * 45 + Vector((0, 0, 8))), tuple(EAR_R)),
+    # серьга (смотрит в (0.37, −0.93)): подъём камеры от камня к швензе
+    ("07 Earrings A",    tuple(EAR_L + _EN * 42 + Vector((0, 0, -2))), tuple(EAR_L + Vector((0, 0, 2)))),
+    ("08 Earrings B",    tuple(EAR_L + _EN * 42 + Vector((0, 0, 16))), tuple(EAR_L + Vector((0, 0, 14)))),
+    # финал: отъезд на кольцо в центре, по краям — соседние изделия
+    ("09 Final",         (-2, -80, 26),   (-2, 3, 10)),
 ]
 
 # Монтаж для TourCam: (ракурс, кадр); cut=True — склейка ПЕРЕД этим ключом
 EDIT = [
-    ("01 Wide", 0, False), ("01 Wide", 12, False),
-    ("02 Push In", 112, False),
+    ("01 Pan A", 0, False), ("01 Pan A", 12, False),
+    ("02 Pan B", 112, False),
     ("03 Pendant A", 113, True), ("04 Pendant B", 213, False),
     ("05 Ring Row A", 214, True), ("06 Ring Row B", 314, False),
     ("07 Earrings A", 315, True), ("08 Earrings B", 415, False),
-    ("01 Wide", 490, False),   # отъезд на общий план — петля
+    ("09 Final", 490, False),  # отъезд на кольцо; петля — склейка на 01
 ]
 
 
@@ -67,6 +73,8 @@ def _look(pos, tgt):
 def _cam(name, coll):
     data = bpy.data.cameras.new(name)
     data.lens = LENS
+    data.sensor_fit = 'VERTICAL'
+    data.sensor_height = 36.0  # 36 мм по высоте кадра: вертикальный FOV 39.6°
     data.clip_start = 0.5
     data.clip_end = 2000.0
     ob = bpy.data.objects.new(name, data)
@@ -130,6 +138,7 @@ def main():
                     kp.interpolation = 'CONSTANT'
 
     sc.camera = cam
+    sc.render.resolution_x, sc.render.resolution_y = RES
     sc.render.fps = FPS
     sc.frame_start = 0
     sc.frame_end = EDIT[-1][1]
