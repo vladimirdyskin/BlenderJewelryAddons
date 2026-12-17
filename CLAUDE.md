@@ -204,6 +204,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     разворачивается на уровень (Realize Instances, Realize All выкл., Depth 1 — при 0 узел ничего
     не делает), катер получает полную матрицу камня; вверх и вдоль — оси Z и X, радиус — по
     Instance Bounds, порядок соседей для Gap Cutter — по индексу инстанса.
+    Вход `Stones Collection` (`setup(collection=...)`): камни — объекты коллекции (Collection Info Relative,
+    Separate Children), уже в координатах объекта катеров; непустая коллекция заменяет `Stones`.
   - `tools/nodes/gn_gem_channel_build.py` — `My_Gem_Channel` (`setup(stones, values=...)`): просвет —
     сплошной замкнутый катер вдоль ряда. Путь Catmull-Rom через центры камней, куски рвутся по
     `Max Gap`, за крайними камнями — `Extend`; сечение — скруглённый прямоугольник `Width` × `Height`
