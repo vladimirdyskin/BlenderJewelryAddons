@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 
 import bpy
@@ -138,9 +139,15 @@ def _mesh_gems(depsgraph):
 
 
 def _jewelcraft_asset():
-    for name, module in list(sys.modules.items()):
-        if name.endswith(".lib.asset") and "jewelcraft" in name and hasattr(module, "iter_gems"):
-            return name[: -len(".lib.asset")], module
+    # lib.asset JewelCraft импортирует лениво (внутри операторов) — импортировать самим
+    for name in list(sys.modules):
+        if name == "jewelcraft" or (name.startswith("bl_ext.") and name.endswith(".jewelcraft")):
+            try:
+                module = importlib.import_module(name + ".lib.asset")
+            except ImportError:
+                continue
+            if hasattr(module, "iter_gems"):
+                return name, module
     return None, None
 
 
@@ -177,13 +184,19 @@ def _on_load(_dummy) -> None:
     _patch()
 
 
+_tries = [0]
+
+
 def _deferred_patch():
+    # JewelCraft может включиться позже: пробовать раз в 2 с, до минуты
     _unpatch()
     _patch()
-    return None
+    _tries[0] += 1
+    return None if _PATCHED or _tries[0] >= 30 else 2.0
 
 
 def register() -> None:
+    _tries[0] = 0
     _patch()
     # JewelCraft может включиться позже нашего модуля
     bpy.app.timers.register(_deferred_patch, first_interval=1.0)
