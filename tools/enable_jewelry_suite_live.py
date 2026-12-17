@@ -24,6 +24,7 @@ SUITE_SUBMODULES = (
     "object_utils",
     "param_gem",
     "prong_points",
+    "proto_collection",
     "ui_panel",
     "pretty_ruler",
     "ruler_publish",
