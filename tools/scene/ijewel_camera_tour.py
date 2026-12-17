@@ -1,10 +1,9 @@
 """Рекламный облёт камерой: общий план, крупные планы камней, линия камней.
 
-Коллекция `Camera Tour`:
-  - `Shot NN …` — статичные камеры, по одной на ключевой ракурс (они же — Camera Views
-    для iJewel: позиция + точка взгляда в custom prop `tour_target`);
-  - `TourCam` + `TourCam Target` — камера для просмотра/рендера в Blender: летит по тем же
-    ракурсам с плавным разгоном/торможением, между планами — склейки (CONSTANT).
+Коллекция `Camera Tour` с одной камерой `TourCam`: ракурсы SHOTS склеены по монтажу EDIT
+(плавный разгон/торможение внутри плана, склейки между планами) и запечены в ключи
+location + quaternion на каждый кадр — без цели и констрейнтов, чтобы вся анимация
+камеры ушла в glTF одним треком.
 
 Ракурсы заданы в мм в мировых координатах сцены RingPear4 (центры камней измерены
 по depsgraph). Изделия не трогаются. Повторный прогон пересобирает коллекцию.
@@ -82,6 +81,12 @@ def _cam(name, coll):
     return ob
 
 
+def _fcurves(ob):
+    from bpy_extras import anim_utils
+    ad = ob.animation_data
+    return anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot).fcurves
+
+
 def remove():
     coll = bpy.data.collections.get(COLL)
     if not coll:
@@ -101,17 +106,11 @@ def main():
     coll = bpy.data.collections.new(COLL)
     sc.collection.children.link(coll)
 
-    shots = {}
-    for name, pos, tgt in SHOTS:
-        ob = _cam("Shot " + name, coll)
-        ob.matrix_world = _look(pos, tgt)
-        ob["tour_target"] = tgt
-        shots[name] = (pos, tgt)
+    shots = {name: (pos, tgt) for name, pos, tgt in SHOTS}
 
-    # Камера просмотра: позиция + цель через Track To
+    # Черновик: камера + цель через Track To, ключи по монтажу (Bezier = плавный разгон)
     cam = _cam("TourCam", coll)
     tgt_ob = bpy.data.objects.new("TourCam Target", None)
-    tgt_ob.empty_display_size = 2.0
     coll.objects.link(tgt_ob)
     con = cam.constraints.new('TRACK_TO')
     con.target = tgt_ob
@@ -127,15 +126,36 @@ def main():
         tgt_ob.keyframe_insert("location", frame=f)
         if cut:
             cuts.add(f - 1)
-    # Склейка: отрезок, который кончается на кадре f-1, держится до f (CONSTANT)
     for ob in (cam, tgt_ob):
-        ad = ob.animation_data
-        from bpy_extras import anim_utils
-        bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
-        for fc in bag.fcurves:
+        for fc in _fcurves(ob):
             for kp in fc.keyframe_points:
                 if int(round(kp.co.x)) in cuts:
-                    kp.interpolation = 'CONSTANT'
+                    kp.interpolation = 'CONSTANT'  # склейка перед следующим ключом
+
+    # Запекание в одну самостоятельную камеру: ключ на каждом кадре, без цели и
+    # констрейнта — так её анимация целиком уходит в glTF.
+    end = EDIT[-1][1]
+    mats = []
+    for f in range(end + 1):
+        sc.frame_set(f)
+        mats.append(cam.matrix_world.copy())
+    cam.animation_data_clear()
+    cam.constraints.remove(con)
+    bpy.data.objects.remove(tgt_ob)
+    cam.rotation_mode = 'QUATERNION'
+    prev = None
+    for f, m in enumerate(mats):
+        loc, rot, _ = m.decompose()
+        if prev is not None:
+            rot.make_compatible(prev)  # без переворота знака кватерниона
+        prev = rot
+        cam.location = loc
+        cam.rotation_quaternion = rot
+        cam.keyframe_insert("location", frame=f)
+        cam.keyframe_insert("rotation_quaternion", frame=f)
+    for fc in _fcurves(cam):
+        for kp in fc.keyframe_points:
+            kp.interpolation = 'CONSTANT' if int(round(kp.co.x)) in cuts else 'LINEAR'
 
     sc.camera = cam
     sc.render.resolution_x, sc.render.resolution_y = RES
@@ -143,4 +163,4 @@ def main():
     sc.frame_start = 0
     sc.frame_end = EDIT[-1][1]
     sc.frame_set(0)
-    print("Camera tour: %d shots, frames 0-%d" % (len(SHOTS), sc.frame_end))
+    print("Camera tour: 1 baked camera, %d shots, frames 0-%d" % (len(SHOTS), sc.frame_end))
