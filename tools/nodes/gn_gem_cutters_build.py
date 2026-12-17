@@ -6,6 +6,8 @@ My_Gem_Cutters — катеры для камней. Модификатор на
 с атрибутами gem_order, gem_up, gem_along, gem_r (см. tools/nodes/gn_gems_curve_build.py).
 Нет gem_order — камнем считается любой инстанс объекта Stones (вложенные разворачиваются на один
 уровень): порядок — по номеру, оси Z и X — из матрицы инстанса, половина длины — по его габаритам.
+Stones Collection — камни из коллекции (каждый объект коллекции — камень или, как Diams, объект
+с камнями-инстансами); если в коллекции есть объекты, вход Stones не используется.
 
 Схема:
     Object Info (Original) -> Capture Instance Transform -> Instances to Points
@@ -28,6 +30,8 @@ My_Gem_Cutters — катеры для камней. Модификатор на
     Всё считается в координатах объекта Stones: gem_up и gem_along — вектора в его
     пространстве, Object Info (Relative) атрибуты не поворачивает. В конце Transform Geometry
     матрицей Stones относительно объекта катеров (выход Transform у Object Info Relative).
+    Коллекция: Collection Info (Relative, Separate Children) — объекты коллекции сразу в координатах
+    объекта катеров, Transform в конце не нужен. Порядок соседей — порядок объектов в Collection Info.
 
 Realize: катеры становятся мешем, отражённым переворачиваются грани.
 
@@ -46,6 +50,7 @@ PRONGS_PATH = os.path.expanduser("~/GitHub/BlenderJewelryAddons/tools/nodes/gn_p
 # (имя, тип, default, min, max, панель, subtype)
 SOCKETS = [
     ("Stones", "NodeSocketObject", None, None, None, None, None),
+    ("Stones Collection", "NodeSocketCollection", None, None, None, None, None),
     ("Realize", "NodeSocketBool", False, None, None, None, None),
     ("Between", "NodeSocketBool", True, None, None, "Gap Cutters", None),
     ("Gap Cutter", "NodeSocketObject", None, None, None, "Gap Cutters", None),
@@ -71,29 +76,41 @@ def load_prongs():
     return mod
 
 
-def stone_rows(b, pr):
+def stone_rows(b, pr, coll=False):
     """Камни с объекта Stones по порядку вдоль ряда (в его координатах) и соседи по кругу.
+    coll — есть вход Stones Collection: непустая коллекция заменяет объект Stones.
     Общая часть My_Gem_Cutters и My_Gem_Channel."""
     # --- камни по порядку вдоль ряда, в координатах объекта Stones ---
     b.section("Stones in Order")
-    src = b.node("GeometryNodeObjectInfo", 0, 200, transform_space="ORIGINAL")
-    b.link(b.g("Stones"), src.inputs["Object"])
+    obj = b.node("GeometryNodeObjectInfo", -400, 200, transform_space="ORIGINAL")
+    b.link(b.g("Stones"), obj.inputs["Object"])
+    src_geo, use_coll = obj.outputs["Geometry"], None
+    if coll:
+        # каждый объект коллекции — инстанс со своей матрицей, в координатах объекта катеров
+        ci = b.node("GeometryNodeCollectionInfo", -400, 600, transform_space="RELATIVE")
+        b.link(b.g("Stones Collection"), ci.inputs["Collection"])
+        ci.inputs["Separate Children"].default_value = True
+        ci.inputs["Reset Children"].default_value = False
+        ci_n = b.node("GeometryNodeAttributeDomainSize", -200, 600, component="INSTANCES")
+        b.link(ci.outputs["Instances"], ci_n.inputs["Geometry"])
+        use_coll = b.cmp("GREATER_THAN", ci_n.outputs["Instance Count"], 0.0, -200, 400)
+        src_geo = b.switch("GEOMETRY", use_coll, src_geo, ci.outputs["Instances"], -200, 200)
     order = b.named(pr.ATTR_ORDER, "FLOAT", 200, -120)
     # ряд My_Gems_Curve (есть gem_order) или любые другие инстансы
     own_n = b.node("GeometryNodeSampleIndex", 200, 520, data_type="BOOLEAN", domain="INSTANCE")
-    b.link(src.outputs["Geometry"], own_n.inputs["Geometry"])
+    b.link(src_geo, own_n.inputs["Geometry"])
     b.link(order.outputs["Exists"], b.enabled(own_n, "Value"))
     own = b.enabled_out(own_n, "Value")
     # чужие инстансы внутри инстанса-контейнера: развернуть на один уровень
     flat = b.node("GeometryNodeRealizeInstances", 200, 900)
-    b.link(src.outputs["Geometry"], flat.inputs["Geometry"])
+    b.link(src_geo, flat.inputs["Geometry"])
     flat.inputs["Realize All"].default_value = False
     flat.inputs["Depth"].default_value = 1
     flat_n = b.node("GeometryNodeAttributeDomainSize", 400, 900, component="INSTANCES")
     b.link(flat.outputs["Geometry"], flat_n.inputs["Geometry"])
     nested = b.cmp("GREATER_THAN", flat_n.outputs["Instance Count"], 0.0, 600, 900)
-    foreign = b.switch("GEOMETRY", nested, src.outputs["Geometry"], flat.outputs["Geometry"], 800, 700)
-    source = b.switch("GEOMETRY", own, foreign, src.outputs["Geometry"], 1000, 500)
+    foreign = b.switch("GEOMETRY", nested, src_geo, flat.outputs["Geometry"], 800, 700)
+    source = b.switch("GEOMETRY", own, foreign, src_geo, 1000, 500)
 
     # чужой инстанс: оси из его матрицы, половина длины — по габаритам вдоль X
     inst_xf = b.node("GeometryNodeInstanceTransform", 0, -60).outputs["Transform"]
@@ -180,12 +197,13 @@ def stone_rows(b, pr):
     }, 2580, 200)
 
     return {"stones": stones, "stone_xf": stone_xf, "cap": cap,
-            "pos": pos, "up": up, "along": along, "rad": rad}
+            "pos": pos, "up": up, "along": along, "rad": rad, "use_coll": use_coll}
 
 
-def to_self_space(b, geo, x, y):
+def to_self_space(b, geo, x, y, use_coll=None):
     """Убрать gem_* (иначе катеры примут за камни) и перенести из координат Stones
-    в координаты своего объекта (Transform у Object Info Relative)."""
+    в координаты своего объекта (Transform у Object Info Relative).
+    use_coll — камни из коллекции, уже в своих координатах: без переноса."""
     rm = b.node("GeometryNodeRemoveAttribute", x, y)
     rm.inputs["Pattern Mode"].default_value = "Wildcard"
     rm.inputs["Name"].default_value = "gem_*"
@@ -196,7 +214,19 @@ def to_self_space(b, geo, x, y):
     tf.inputs["Mode"].default_value = "Matrix"
     b.link(rm.outputs["Geometry"], tf.inputs["Geometry"])
     b.link(rel.outputs["Transform"], tf.inputs["Transform"])
+    if use_coll is not None:
+        return b.switch("GEOMETRY", use_coll, tf.outputs["Geometry"], rm.outputs["Geometry"], x + 440, y)
     return tf.outputs["Geometry"]
+
+
+def move_after(ng, name, after):
+    """Вход name — сразу после входа after (оба на верхнем уровне)."""
+    items = list(ng.interface.items_tree)
+    pos = next(i for i, it in enumerate(items)
+               if it.item_type == "SOCKET" and it.in_out == "INPUT" and it.name == after)
+    item = next(it for it in items if it.item_type == "SOCKET" and it.in_out == "INPUT" and it.name == name)
+    if items.index(item) != pos + 1:
+        ng.interface.move(item, pos + 1 if items.index(item) > pos else pos)
 
 
 def build_group():
@@ -205,6 +235,7 @@ def build_group():
     if ng is None:
         ng = bpy.data.node_groups.new(GROUP_NAME, "GeometryNodeTree")
     pr.ensure_interface(ng)
+    move_after(ng, "Stones Collection", "Stones")
     ng.nodes.clear()
 
     b = pr.B(ng, -300)
@@ -222,7 +253,7 @@ def build_group():
         b.link(geo, n.inputs["True"])
         return n.outputs["Output"]
 
-    r = stone_rows(b, pr)
+    r = stone_rows(b, pr, coll=True)
     stones, stone_xf, cap = r["stones"], r["stone_xf"], r["cap"]
     pos, up, along, rad = r["pos"], r["up"], r["along"], r["rad"]
 
@@ -333,7 +364,7 @@ def build_group():
     b.link(stone_out, join.inputs["Geometry"])
 
     b.frame = None
-    done = b.realize(to_self_space(b, join.outputs["Geometry"], 6500, 200), 6940, 200)
+    done = b.realize(to_self_space(b, join.outputs["Geometry"], 6500, 200, r["use_coll"]), 6940, 200)
     gout = b.node("NodeGroupOutput", 8140, 200)
     b.link(done, gout.inputs["Geometry"])
 
@@ -341,25 +372,34 @@ def build_group():
     return ng
 
 
-def setup(stones, gap_cutter=None, stone_cutter=None, name=None):
-    """Объект без меша с модификатором, в коллекции объекта Stones. Значения входов не сбрасывает."""
+def setup(stones=None, gap_cutter=None, stone_cutter=None, name=None, collection=None):
+    """Объект без меша с модификатором, в коллекции объекта Stones (или рядом с коллекцией камней:
+    в её родителе — иначе катеры сами попадут в коллекцию камней). Значения входов не сбрасывает."""
     ng = build_group()
-    src = bpy.data.objects[stones]
-    name = name or "%s Cutters" % stones
+    src = bpy.data.objects[stones] if stones else None
+    coll = bpy.data.collections[collection] if collection else None
+    name = name or "%s Cutters" % (stones or collection)
     ob = bpy.data.objects.get(name)
     if ob is None:
         ob = bpy.data.objects.new(name, bpy.data.meshes.new(name))
-        src.users_collection[0].objects.link(ob)
+        if src:
+            home = src.users_collection[0]
+        else:
+            home = next((c for c in bpy.data.collections if coll.name in c.children), bpy.context.scene.collection)
+        home.objects.link(ob)
     md = ob.modifiers.get(GROUP_NAME) or ob.modifiers.new(GROUP_NAME, "NODES")
     md.node_group = ng
     ids = {it.name: it.identifier for it in ng.interface.items_tree
            if it.item_type == "SOCKET" and it.in_out == "INPUT"}
-    getattr(md.properties.inputs, ids["Stones"]).value = src
+    if src:
+        getattr(md.properties.inputs, ids["Stones"]).value = src
+    if coll:
+        getattr(md.properties.inputs, ids["Stones Collection"]).value = coll
     for sock, obj in (("Gap Cutter", gap_cutter), ("Stone Cutter", stone_cutter)):
         if obj:
             getattr(md.properties.inputs, ids[sock]).value = bpy.data.objects[obj]
     ob.update_tag()
-    print("Cutters object '%s' set up on '%s'" % (ob.name, stones))
+    print("Cutters object '%s' set up on '%s'" % (ob.name, stones or collection))
     return ob
 
 
