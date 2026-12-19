@@ -222,6 +222,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   сход на нет `Taper Start/End`, мм. Панель Auto — стебли от камней коллекции `Stones` к `Center` (чужие камни
   не обходит). Грани канавок — атрибут `engraved` (FACE). У кривых без атрибута radius узел Radius даёт не 1 —
   ставить Set Curve Radius. Мастер-версия — ассет в `MyAssets.blend` (MyAsset).
+- `tools/nodes/gn_relief_texture_build.py` — группа `My_Relief_Texture`: рельеф только на верхней поверхности вместо
+  Remesh + Displace (`setup(ob, image=None, before="My_Engraving")`). Зона — грани с нормалью не дальше `Max Angle` от Z;
+  мельчится только она (`Subdivide`), новые точки её края схлопываются в старые вершины — меш замкнут. `Image` — картинка
+  высот (проекции по трём осям, UV не нужны), пусто — шум. Стоит ПЕРЕД `My_Engraving`: после Manifold на месте квадов веера
+  треугольников, рельеф идёт лучами. Гладкую поверхность хранит в `relief_off` / `relief_n` (POINT), `My_Engraving` ставит
+  канавки по ней. Merge by Distance с Selection по краевым рёбрам часть точек не сливает — без Selection, порог 1e-6.
+  Мастер-версия — ассет в `MyAssets.blend` (MyAsset).
 - `jewel_tools/metal_union.py` — кнопка Build Metal Mesh (панель Output → Metal for STL): металл
   выделенных объектов (меши + GN-инстансы, камни пропускаются) одним замкнутым мешем `Metal`
   в коллекции `Metal`; вход `Cutter` модификатора — катер по матрице каждого камня, вычитается

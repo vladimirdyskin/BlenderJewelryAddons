@@ -14,6 +14,8 @@ My_Engraving — гравировка линиями: V-канавки по кр
     сходит на нет на Taper Start / Taper End (мм от концов). Radius точки кривой (Alt+S) — множитель
     ширины и глубины. Каждая линия — отдельный операнд Manifold: пересекаться линиям можно.
     Поверхность должна быть замкнутой (Solidify); на незамкнутой Manifold даёт пустоту — тогда Exact.
+    Рельеф My_Relief_Texture под канавками не мешает: точка и нормаль берутся с гладкой поверхности
+    (атрибуты relief_off, relief_n), резак выше на высоту рельефа.
     Грани канавок — атрибут "engraved" (FACE, bool): маска для материала и текстур.
 
 Помощники сборки и интерфейса — gn_stone_setting_build.py (сокеты только добавляются, узлы пересобираются).
@@ -33,6 +35,7 @@ STONE_PATH = os.path.join(REPO, "tools", "nodes", "gn_stone_setting_build.py")
 GROUP_NAME = "My_Engraving"
 CATALOG_ID = "0d8c4291-31b6-4372-87df-d74166d6de54"     # MyAsset
 ATTR = "engraved"
+RELIEF_OFF, RELIEF_N = "relief_off", "relief_n"         # пишет My_Relief_Texture
 STEP = 0.08         # шаг точек вдоль линии, мм
 CLEAR = 0.15        # насколько резак выступает над поверхностью, мм
 MIN_SCALE = 0.03    # масштаб сечения на острие (0 дал бы вырожденные грани)
@@ -230,6 +233,25 @@ def build_group():
     hit = b.switch("BOOLEAN", down, True, ray.outputs["Is Hit"], x + 1100, 0)
     h_pos = b.switch("VECTOR", down, prox.outputs["Position"], ray.outputs["Hit Position"], x + 1100, -200)
     h_nrm = b.switch("VECTOR", down, b.enabled_out(near, "Value"), b.enabled_out(ray, "Attribute"), x + 1100, -400)
+
+    def sample(name, y):
+        """Атрибут поверхности в точке попадания; нет атрибута — 0."""
+        v = b.named(name, "FLOAT_VECTOR", x + 600, y).outputs["Attribute"]
+        r = b.node("GeometryNodeRaycast", x + 800, y, data_type="FLOAT_VECTOR")
+        b.link(surf, r.inputs["Target Geometry"])
+        b.link(v, b.enabled(r, "Attribute"))
+        b.link(ray.inputs["Source Position"].links[0].from_socket, r.inputs["Source Position"])
+        r.inputs["Ray Direction"].default_value = (0, 0, -1)
+        r.inputs["Ray Length"].default_value = 1000.0
+        n = b.node("GeometryNodeSampleNearestSurface", x + 800, y - 300, data_type="FLOAT_VECTOR")
+        b.link(surf, n.inputs["Mesh"])
+        b.link(v, b.enabled(n, "Value"))
+        return b.switch("VECTOR", down, b.enabled_out(n, "Value"), b.enabled_out(r, "Attribute"), x + 1100, y)
+
+    h_pos = b.vmath("ADD", h_pos, sample(RELIEF_OFF, -1200), x + 1300, -1200)
+    r_n = sample(RELIEF_N, -1800)
+    h_nrm = b.switch("VECTOR", b.cmp("GREATER_THAN", b.vmath("LENGTH", r_n, None, x + 1300, -1800), 0.25,
+                                     x + 1300, -1950), h_nrm, r_n, x + 1300, -1600)
     cap = b.capture(rs.outputs["Curve"], {"Hit": ("BOOLEAN", hit), "P": ("VECTOR", h_pos), "N": ("VECTOR", h_nrm)},
                     x + 1300, 0)
     miss = b.node("GeometryNodeDeleteGeometry", x + 1500, 0, domain="POINT")
@@ -261,16 +283,21 @@ def build_group():
     k = b.math("MAXIMUM", k, MIN_SCALE, x + 1600, -300)
     # сечение: X профиля — по нормали поверхности
     width, depth = gi(None, "Width"), gi(None, "Depth")
+    rise = b.node("GeometryNodeAttributeStatistic", x - 200, -1200, data_type="FLOAT", domain="POINT")
+    b.link(surf, rise.inputs["Geometry"])
+    b.link(b.vmath("LENGTH", b.named(RELIEF_OFF, "FLOAT_VECTOR", x - 600, -1200).outputs["Attribute"], None,
+                   x - 400, -1200), b.enabled(rise, "Attribute"))
+    clear = b.math("ADD", CLEAR, b.enabled_out(rise, "Max"), x, -1100)
     half = b.math("MULTIPLY", b.math("MULTIPLY", width, 0.5, x, -800),
-                  b.math("ADD", 1.0, b.math("DIVIDE", CLEAR, depth, x, -950), x + 200, -950), x + 400, -800)
+                  b.math("ADD", 1.0, b.math("DIVIDE", clear, depth, x, -950), x + 200, -950), x + 400, -800)
     tri = b.node("GeometryNodeCurvePrimitiveCircle", x + 600, -700)
     tri.inputs["Resolution"].default_value = 3
     sw = b.node("GeometryNodeIndexSwitch", x + 800, -850, data_type="VECTOR")
     sw.index_switch_items.new()
     b.link(b.node("GeometryNodeInputIndex", x + 600, -850).outputs[0], sw.inputs["Index"])
     b.link(combine(b, b.math("MULTIPLY", depth, -1.0, x + 400, -1000), 0.0, 0.0, x + 600, -1000), sw.inputs["0"])
-    b.link(combine(b, CLEAR, half, 0.0, x + 600, -1150), sw.inputs["2"])
-    b.link(combine(b, CLEAR, b.math("MULTIPLY", half, -1.0, x + 400, -1300), 0.0, x + 600, -1300), sw.inputs["1"])
+    b.link(combine(b, clear, half, 0.0, x + 600, -1150), sw.inputs["2"])
+    b.link(combine(b, clear, b.math("MULTIPLY", half, -1.0, x + 400, -1300), 0.0, x + 600, -1300), sw.inputs["1"])
     prof = b.node("GeometryNodeSetPosition", x + 1000, -700)
     b.link(tri.outputs[0], prof.inputs["Geometry"])
     b.link(sw.outputs[0], prof.inputs["Position"])
@@ -306,8 +333,14 @@ def build_group():
     b.link(b.named(ATTR, "BOOLEAN", x + 600, -300).outputs["Attribute"], smf.inputs["Selection"])
     sme = b.node("GeometryNodeSetShadeSmooth", x + 1000, 0, domain="EDGE")
     b.link(smf.outputs["Mesh"], sme.inputs["Mesh"])
-    b.link(b.cmp("GREATER_THAN", b.node("GeometryNodeInputMeshEdgeAngle", x + 600, -450).outputs["Unsigned Angle"],
-                 0.3491, x + 800, -450), sme.inputs["Selection"])
+    # на рельефе острые только рёбра канавки: крутые места самого рельефа остаются гладкими
+    steep = b.cmp("GREATER_THAN", b.node("GeometryNodeInputMeshEdgeAngle", x + 600, -450).outputs["Unsigned Angle"],
+                  0.3491, x + 800, -450)
+    groove = b.cmp("GREATER_THAN", b.named(ATTR, "FLOAT", x + 400, -800).outputs["Attribute"], 0.01, x + 600, -800)
+    plain = b.cmp("LESS_THAN", b.vmath("LENGTH", b.named(RELIEF_OFF, "FLOAT_VECTOR", x + 200, -1000).outputs["Attribute"],
+                                       None, x + 400, -1000), 1e-6, x + 600, -1000)
+    b.link(b.boolean("AND", steep, b.boolean("OR", groove, plain, x + 800, -800), x + 1000, -450),
+           sme.inputs["Selection"])
     sme.inputs["Shade Smooth"].default_value = False
     out = b.switch("GEOMETRY", ss.has_instances(b, cutters, x + 800, -600), surf, sme.outputs["Mesh"], x + 1200, 0)
     return ss.finish(b, ng, out, x + 1400)
