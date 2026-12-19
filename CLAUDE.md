@@ -216,6 +216,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     build-скриптов в фоновом Blender на самом `MyAssets.blend`: группа пересобирается на месте,
     пометка ассета и каталог сохраняются. У групп, помеченных из Python, пустой
     `catalog_simple_name` (read-only) — каталог задаёт UUID, это не ошибка.
+- `tools/nodes/gn_engraving_build.py` — группа `My_Engraving`: V-канавки по кривым (`setup(ob, curves, before=...)`).
+  Модификатор на самой поверхности перед Boolean с посадками: отдельный резак, читающий поверхность, дал бы цикл.
+  Кривые проецируются (Project Down — лучом вниз по Z, иначе ближайшая точка), `Width`/`Depth` × Radius точки,
+  сход на нет `Taper Start/End`, мм. Панель Auto — стебли от камней коллекции `Stones` к `Center` (чужие камни
+  не обходит). Грани канавок — атрибут `engraved` (FACE). У кривых без атрибута radius узел Radius даёт не 1 —
+  ставить Set Curve Radius. Мастер-версия — ассет в `MyAssets.blend` (MyAsset).
 - `jewel_tools/metal_union.py` — кнопка Build Metal Mesh (панель Output → Metal for STL): металл
   выделенных объектов (меши + GN-инстансы, камни пропускаются) одним замкнутым мешем `Metal`
   в коллекции `Metal`; вход `Cutter` модификатора — катер по матрице каждого камня, вычитается
