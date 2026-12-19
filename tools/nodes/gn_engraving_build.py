@@ -16,6 +16,8 @@ My_Engraving — гравировка линиями: V-канавки по кр
     Поверхность должна быть замкнутой (Solidify); на незамкнутой Manifold даёт пустоту — тогда Exact.
     Рельеф My_Relief_Texture под канавками не мешает: точка и нормаль берутся с гладкой поверхности
     (атрибуты relief_off, relief_n), резак выше на высоту рельефа.
+    Auto Smooth — вся поверхность гладкая, рёбра круче Smooth Angle острые (рельеф остаётся гладким).
+    На посадки от Boolean ниже по стеку не действует: там нужен свой Smooth by Angle.
     Грани канавок — атрибут "engraved" (FACE, bool): маска для материала и текстур.
 
 Помощники сборки и интерфейса — gn_stone_setting_build.py (сокеты только добавляются, узлы пересобираются).
@@ -49,6 +51,8 @@ SOCKETS = [
     ("Taper Start", "NodeSocketFloat", 1.0, 0.0, None, None, None),
     ("Taper End", "NodeSocketFloat", 1.5, 0.0, None, None, None),
     ("Project Down", "NodeSocketBool", True, None, None, None, None),
+    ("Auto Smooth", "NodeSocketBool", True, None, None, None, None),
+    ("Smooth Angle", "NodeSocketFloat", 0.3491, 0.0, 3.1416, None, "ANGLE"),
     ("Stones", "NodeSocketCollection", None, None, None, "Auto", None),
     ("Center", "NodeSocketObject", None, None, None, "Auto", None),
     ("Gap", "NodeSocketFloat", 0.4, None, None, "Auto", None),
@@ -327,23 +331,32 @@ def build_group():
     b.link(fast, size.inputs["Geometry"])
     cut = b.switch("GEOMETRY", b.cmp("GREATER_THAN", size.outputs["Face Count"], 0.5, x + 400, -150),
                    exact.outputs["Mesh"], fast, x + 600, 0)
-    # стенки канавок гладкие вдоль линии, рёбра канавки острые; остальная поверхность не меняется
+    # грани гладкие (Auto Smooth выкл. — только стенки канавок), рёбра круче Smooth Angle острые
     smf = b.node("GeometryNodeSetShadeSmooth", x + 800, 0, domain="FACE")
     b.link(cut, smf.inputs["Mesh"])
-    b.link(b.named(ATTR, "BOOLEAN", x + 600, -300).outputs["Attribute"], smf.inputs["Selection"])
-    sme = b.node("GeometryNodeSetShadeSmooth", x + 1000, 0, domain="EDGE")
+    b.link(b.boolean("OR", b.named(ATTR, "BOOLEAN", x + 400, -300).outputs["Attribute"], gi(None, "Auto Smooth"),
+                     x + 600, -300), smf.inputs["Selection"])
+    sme = b.node("GeometryNodeSetShadeSmooth", x + 1400, 0, domain="EDGE")
     b.link(smf.outputs["Mesh"], sme.inputs["Mesh"])
     # на рельефе острые только рёбра канавки: крутые места самого рельефа остаются гладкими
     steep = b.cmp("GREATER_THAN", b.node("GeometryNodeInputMeshEdgeAngle", x + 600, -450).outputs["Unsigned Angle"],
-                  0.3491, x + 800, -450)
-    groove = b.cmp("GREATER_THAN", b.named(ATTR, "FLOAT", x + 400, -800).outputs["Attribute"], 0.01, x + 600, -800)
+                  gi(None, "Smooth Angle"), x + 800, -450)
     plain = b.cmp("LESS_THAN", b.vmath("LENGTH", b.named(RELIEF_OFF, "FLOAT_VECTOR", x + 200, -1000).outputs["Attribute"],
                                        None, x + 400, -1000), 1e-6, x + 600, -1000)
-    b.link(b.boolean("AND", steep, b.boolean("OR", groove, plain, x + 800, -800), x + 1000, -450),
-           sme.inputs["Selection"])
+    # доля граней канавки у ребра: 1 — внутри канавки, между 0 и 1 — её край. Край острый при любом угле:
+    # одно гладкое ребро у крутого места рельефа даёт клин тени через всю стенку
+    # (число — на домене FACE: сам bool переходит на рёбра как «хоть одна грань»)
+    on_face = b.node("GeometryNodeFieldOnDomain", x + 400, -800, data_type="FLOAT", domain="FACE")
+    b.link(b.named(ATTR, "FLOAT", x + 200, -800).outputs["Attribute"], on_face.inputs[0])
+    share = on_face.outputs[0]
+    inner = b.cmp("GREATER_THAN", share, 0.99, x + 600, -700)
+    rim = b.boolean("AND", b.cmp("GREATER_THAN", share, 0.01, x + 600, -850),
+                    b.boolean("NOT", inner, None, x + 800, -850), x + 1000, -850)
+    by_angle = b.boolean("AND", steep, b.boolean("OR", inner, plain, x + 800, -700), x + 1000, -450)
+    b.link(b.boolean("OR", by_angle, rim, x + 1200, -450), sme.inputs["Selection"])
     sme.inputs["Shade Smooth"].default_value = False
-    out = b.switch("GEOMETRY", ss.has_instances(b, cutters, x + 800, -600), surf, sme.outputs["Mesh"], x + 1200, 0)
-    return ss.finish(b, ng, out, x + 1400)
+    out = b.switch("GEOMETRY", ss.has_instances(b, cutters, x + 800, -600), surf, sme.outputs["Mesh"], x + 1600, 0)
+    return ss.finish(b, ng, out, x + 1800)
 
 
 def setup(ob, curves=None, before=None):

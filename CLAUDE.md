@@ -221,7 +221,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   Кривые проецируются (Project Down — лучом вниз по Z, иначе ближайшая точка), `Width`/`Depth` × Radius точки,
   сход на нет `Taper Start/End`, мм. Панель Auto — стебли от камней коллекции `Stones` к `Center` (чужие камни
   не обходит). Грани канавок — атрибут `engraved` (FACE). У кривых без атрибута radius узел Radius даёт не 1 —
-  ставить Set Curve Radius. Мастер-версия — ассет в `MyAssets.blend` (MyAsset).
+  ставить Set Curve Radius. `Auto Smooth` / `Smooth Angle` — сглаживание внутри группы, край канавки острый при
+  любом угле, рельеф не дробится. Модификатор Boolean ниже по стеку часть острых рёбер теряет (замер: 1618 из 15956
+  рёбер края), а обычный Smooth by Angle 30° после него делает острыми и рёбра рельефа.
+  Мастер-версия — ассет в `MyAssets.blend` (MyAsset).
 - `tools/nodes/gn_relief_texture_build.py` — группа `My_Relief_Texture`: рельеф только на верхней поверхности вместо
   Remesh + Displace (`setup(ob, image=None, before="My_Engraving")`). Зона — грани с нормалью не дальше `Max Angle` от Z;
   мельчится только она (`Subdivide`), новые точки её края схлопываются в старые вершины — меш замкнут. `Image` — картинка
