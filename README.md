@@ -78,6 +78,7 @@ tools/nodes/            сборщики и патчи Geometry Nodes групп
 tools/jewel/            jewel.py и его справочник
 tools/tests/            тесты (запуск в Blender, команда — в шапке каждого файла)
 tools/dev/              отладка и разовые утилиты
+tools/glb/              optimize_ijewel_glb.mjs — сжатие GLB из iJewel для веба (Node: `cd tools/glb && npm i`)
 .claude/skills/         скилл Claude: изделие по заказу Trello / фото
 ```
 
