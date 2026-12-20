@@ -428,15 +428,12 @@ def build_group(name=GROUP_NAME):
         """Радиус вершины ленты: внутренняя сторона профиля — r_in, наружная — r_out (от Ri)."""
         return m("ADD", ri, m("ADD", m("MULTIPLY", outer, m("SUBTRACT", r_out, r_in, x, y), x + 150, y), r_in, x + 300, y), x + 450, y)
 
-    # концы полосы: нижняя лента и язык доходят до крайних точек первого и последнего стержня —
-    # торец полосы = дуга стержня + радиальный срез. Угол = Rod Radius / радиус центра стержня:
-    # первый стержень самый дальний от оси (Max), последний — самый близкий (Min)
+    # нижний конец полосы: лента и язык доходят до края последнего стержня — торец = дуга стержня +
+    # радиальный срез. Угол = Rod Radius / радиус центра последнего стержня (самый близкий к оси, Min)
     ars = node("GeometryNodeAttributeStatistic", 1000, -4700, domain="POINT")
     put(ars.inputs["Geometry"], cpts)
     put(ars.inputs[2], m("SQRT", m("ADD", m("MULTIPLY", gx, gx, 700, -4700), m("MULTIPLY", gz, gz, 700, -4800), 850, -4750), None, 900, -4750))
-    ext_s = m("DIVIDE", I("Rod Radius"), m("MAXIMUM", ars.outputs["Max"], 1.0, 1100, -4650), 1200, -4650)
     ext_e = m("DIVIDE", I("Rod Radius"), m("MAXIMUM", ars.outputs["Min"], 1.0, 1100, -4750), 1200, -4750)
-    ext2 = m("ADD", ext_s, ext_e, 1300, -4700)
     span = m("MAXIMUM", m("SUBTRACT", a_end, I("Link Start"), 1100, -4400), 0.001, 1250, -4400)
     # паз ступенькой: полоса лежит на полке на глубине Groove Depth под поверхностью шинки (ширина
     # Center Width), сквозь до выборки идёт только язык уже на Ledge Width с каждой стороны
@@ -450,7 +447,10 @@ def build_group(name=GROUP_NAME):
     w_band = m("SUBTRACT", I("Center Width"), 0.02, 1300, -4300)
     # две части ленты — отдельными операндами (перекрытия внутри одного операнда Manifold не склеивает)
     band = []
-    band.append(band_mesh(m("SUBTRACT", I("Link Start"), ext_s, 1250, -4400), m("ADD", span, ext2, 1300, -4500),
+    # у шатона ниже поверхности полоса начинается от центра первого стержня (оболочку режет там же,
+    # лента заходит на 0.03 мм дальше — торцы не совпадают): скрытого выступа под стержнем нет
+    bd = m("DIVIDE", 0.03, m("ADD", ri, 1.0, 950, -4350), 1100, -4350)
+    band.append(band_mesh(m("SUBTRACT", I("Link Start"), bd, 1250, -4400), m("ADD", m("ADD", span, ext_e, 1150, -4450), bd, 1300, -4500),
                                   radial(m("SUBTRACT", seat_r, 0.1, 1850, -4750), m("ADD", th, 0.02, 1900, -4700), 2000, -4700),
                                   1500, -4200, width=w_band, tilt=True))
     # верхняя часть ленты (заполняет низины между стержнями) — между центрами крайних стержней
@@ -464,8 +464,8 @@ def build_group(name=GROUP_NAME):
     tongue_w = m("SUBTRACT", seat_w, m("MULTIPLY", I("Ledge Width"), 2.0, 1300, -6100), 1450, -6100)
     # язык короче нижней ленты на 0.03 мм с обоих концов: торцы не совпадают с торцом ленты
     t_d = m("DIVIDE", 0.03, m("ADD", ri, 1.0, 950, -6000), 1100, -6000)
-    tongue = band_mesh(m("SUBTRACT", I("Link Start"), m("SUBTRACT", ext_s, t_d, 1150, -5950), 1250, -5950),
-                       m("SUBTRACT", m("ADD", span, ext2, 1150, -6050), m("MULTIPLY", t_d, 2.0, 1150, -6100), 1250, -6050), radial(m("SUBTRACT", depth, 0.2, 1700, -6200), m("ADD", seat_r, 0.05, 1700, -6300), 2000, -6200),
+    tongue = band_mesh(m("ADD", I("Link Start"), t_d, 1250, -5950),
+                       m("MAXIMUM", m("SUBTRACT", m("ADD", span, ext_e, 1150, -6050), m("MULTIPLY", t_d, 2.0, 1150, -6100), 1250, -6050), 0.001, 1350, -6050), radial(m("SUBTRACT", depth, 0.2, 1700, -6200), m("ADD", seat_r, 0.05, 1700, -6300), 2000, -6200),
                        1500, -6000, width=tongue_w)
     tongue = gate(tongue, m("GREATER_THAN", tongue_w, 0.05, 1600, -6400), 2400, -6000)
     # оболочка полосы: всё, что выше полки — стержни полосы не уходят ниже полки; язык добавляется
@@ -473,8 +473,7 @@ def build_group(name=GROUP_NAME):
     env_ext = m("DIVIDE", m("ADD", I("Rod Radius"), 0.3, 950, -6700), m("ADD", ri, 1.0, 950, -6800), 1100, -6750)
     w_env = m("ADD", I("Center Width"), 0.1, 1300, -7000)
     env_top = node("GeometryNodeMeshBoolean", 2700, -6800, operation="UNION", solver="MANIFOLD")
-    put(env_top.inputs["Mesh 2"], band_mesh(m("SUBTRACT", I("Link Start"), env_ext, 1200, -6700),
-                                            m("ADD", span, m("MULTIPLY", env_ext, 2.0, 1200, -6900), 1300, -6800),
+    put(env_top.inputs["Mesh 2"], band_mesh(I("Link Start"), m("ADD", span, env_ext, 1300, -6800),
                                             radial(seat_r, m("ADD", th, 0.02, 1900, -6900), 2000, -6900), 1500, -6700,
                                             width=w_env, tilt=True))
     # вертикальная часть оболочки длиннее наклонной: торцы не совпадают
