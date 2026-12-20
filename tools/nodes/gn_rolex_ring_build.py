@@ -1,27 +1,36 @@
 """
-My_Rolex_Ring — мужское кольцо «Rolex»: сужающаяся шинка, шатон, выборка внутри, звенья браслета.
+My_Rolex_Ring — мужское кольцо «Rolex»: сужающаяся шинка, шатон-пирамида, выборка внутри,
+звенья браслета на плечах (белые стержни + центральная полоса другого металла).
 
 Ось кольца по Y, центр в origin, шатон сверху (+Z). Угол theta отсчитывается от +Z
 (0 — шатон, ±pi — низ шинки), t = |theta| / pi.
 
-Этап 1 — шинка и выборка (без Boolean у шинки, выборка вычитается Mesh Boolean Manifold).
+Все тела строятся из кривых радиуса 1 в плоскости XY (окружность, дуги), вершины кладутся формулой.
+theta = atan2(y, x) исходной точки — одно поле на все тела, поэтому Float Curve профиля один.
 
-Шинка — труба Curve to Mesh (путь — окружность, профиль — квадрат), вершины положены формулой:
+Шинка — труба Curve to Mesh (путь — окружность, профиль — квадрат ±0.5):
     Ri = Inner Diameter / 2
     T(t)  = Bottom Thickness + (Top Thickness - Bottom Thickness) * F(t),  F — Float Curve
             «Thickness Profile» (1 сверху, 0 снизу), форму можно править мышью
+    сверху площадка: T = min(T, (Ri + Top Flat) / cos(theta) - Ri) — наружная поверхность не выше
+            z = Ri + Top Flat (под пирамиду шатона)
     внутренняя вершина на Ri, наружная на Ri + T
     половина ширины H(z) = min(Width Top, Width Bottom + 2 (z + Ri + Bottom Thickness) tan(Taper)) / 2
             — боковины плоские: ширина линейна по высоте z, низ шинки = Width Bottom
-    сверху площадка: наружная поверхность обрезана плоскостью z = Ri + Top Flat (под пирамиду шатона),
-    толщина T дальше везде = min(T, (Ri + Top Flat) / cos(theta) - Ri)
 Выборка — канал на внутренней стороне шинки, дуга |theta| <= Cavity Angle:
     глубина от пальца min(Cavity Depth, T - Cavity Wall), бортики Side Wall: половина ширины H(z) - Side Wall.
-
 Шатон — усечённая пирамида: основание = площадка (Bounding Box вершин шинки на z = Ri + Top Flat),
-верх — квадрат Head Top на высоте Head Height над площадкой; Convex Hull, объединяется с шинкой
-Mesh Boolean Union (Manifold). Сверху гнездо Pocket Size × Pocket Depth под пластину с камнем,
-насквозь до выборки — окно Window. Выборка, гнездо и окно вычитаются одним Mesh Boolean.
+    верх — квадрат Head Top на высоте Head Height над площадкой; Convex Hull. Сверху гнездо
+    Pocket Size × Pocket Depth под пластину с камнем, насквозь до выборки — окно Window.
+Звенья — стержни радиуса Rod Radius поперёк кольца (ось Y) на обоих плечах:
+    центры на кривой r = Ri + T - Rod Radius + Proud, шаг Link Pitch по этой кривой от угла Link Start.
+    Полоса (Center): Link Count + 1 стержней длиной Center Width, первый на Link Start, выступ
+    Center Proud — полоса закрывает белые стержни с обоих концов.
+    Белые: Link Count стержней через полшага после полосовых, выступ Rod Proud, торцы — точно
+    в плоскостях боковин (y = ±H(z) по каждой вершине торца), середина уходит под полосу.
+Белые стержни и шатон объединяются с шинкой (Mesh Boolean Union, Manifold, каждый стержень —
+отдельный операнд через Split to Instances), потом вычитаются выборка, гнездо и окно.
+Полоса — отдельный материал (Center Material): свой Union и та же выборка вычитается.
 
 Скрипт идемпотентен: группа пересобирается на месте, сокеты только добавляются.
 """
@@ -31,26 +40,47 @@ import bpy
 
 GROUP_NAME = "My_Rolex_Ring"
 RES = 360          # сегментов шинки по окружности
+ROD_VERTS = 32     # вершин по окружности стержня
 
-# (имя, тип, default, min, max, subtype)
+# панель -> [(имя, тип, default, min, max, subtype)]
 SOCKETS = [
-    ("Inner Diameter", "NodeSocketFloat", 18.14, 1.0, 100.0, "DISTANCE"),
-    ("Bottom Thickness", "NodeSocketFloat", 0.94, 0.1, 20.0, "DISTANCE"),
-    ("Top Thickness", "NodeSocketFloat", 4.1, 0.1, 30.0, "DISTANCE"),
-    ("Top Flat", "NodeSocketFloat", 1.8, 0.05, 20.0, "DISTANCE"),
-    ("Head Height", "NodeSocketFloat", 1.5, 0.0, 20.0, "DISTANCE"),
-    ("Head Top", "NodeSocketFloat", 8.88, 0.1, 50.0, "DISTANCE"),
-    ("Pocket Size", "NodeSocketFloat", 8.14, 0.0, 50.0, "DISTANCE"),
-    ("Pocket Depth", "NodeSocketFloat", 1.65, 0.0, 20.0, "DISTANCE"),
-    ("Window", "NodeSocketFloat", 5.52, 0.0, 50.0, "DISTANCE"),
-    ("Width Bottom", "NodeSocketFloat", 5.68, 0.1, 50.0, "DISTANCE"),
-    ("Width Top", "NodeSocketFloat", 12.76, 0.1, 50.0, "DISTANCE"),
-    ("Taper", "NodeSocketFloat", math.radians(9.5), 0.0, math.radians(80), "ANGLE"),
-    ("Cavity", "NodeSocketBool", True, None, None, None),
-    ("Side Wall", "NodeSocketFloat", 1.1, 0.05, 20.0, "DISTANCE"),
-    ("Cavity Depth", "NodeSocketFloat", 1.8, 0.0, 20.0, "DISTANCE"),
-    ("Cavity Wall", "NodeSocketFloat", 0.3, 0.0, 20.0, "DISTANCE"),
-    ("Cavity Angle", "NodeSocketFloat", math.radians(115), 0.0, math.radians(179), "ANGLE"),
+    ("Shank", [
+        ("Inner Diameter", "NodeSocketFloat", 18.14, 1.0, 100.0, "DISTANCE"),
+        ("Bottom Thickness", "NodeSocketFloat", 0.94, 0.1, 20.0, "DISTANCE"),
+        ("Top Thickness", "NodeSocketFloat", 4.1, 0.1, 30.0, "DISTANCE"),
+        ("Top Flat", "NodeSocketFloat", 1.8, 0.05, 20.0, "DISTANCE"),
+        ("Width Bottom", "NodeSocketFloat", 5.68, 0.1, 50.0, "DISTANCE"),
+        ("Width Top", "NodeSocketFloat", 12.76, 0.1, 50.0, "DISTANCE"),
+        ("Taper", "NodeSocketFloat", math.radians(9.5), 0.0, math.radians(80), "ANGLE"),
+    ]),
+    ("Cavity", [
+        ("Cavity", "NodeSocketBool", True, None, None, None),
+        ("Side Wall", "NodeSocketFloat", 1.1, 0.05, 20.0, "DISTANCE"),
+        ("Cavity Depth", "NodeSocketFloat", 1.8, 0.0, 20.0, "DISTANCE"),
+        ("Cavity Wall", "NodeSocketFloat", 0.3, 0.0, 20.0, "DISTANCE"),
+        ("Cavity Angle", "NodeSocketFloat", math.radians(115), 0.0, math.radians(179), "ANGLE"),
+    ]),
+    ("Head", [
+        ("Head Height", "NodeSocketFloat", 1.5, 0.0, 20.0, "DISTANCE"),
+        ("Head Top", "NodeSocketFloat", 8.88, 0.1, 50.0, "DISTANCE"),
+        ("Pocket Size", "NodeSocketFloat", 8.14, 0.0, 50.0, "DISTANCE"),
+        ("Pocket Depth", "NodeSocketFloat", 1.65, 0.0, 20.0, "DISTANCE"),
+        ("Window", "NodeSocketFloat", 5.52, 0.0, 50.0, "DISTANCE"),
+    ]),
+    ("Links", [
+        ("Links", "NodeSocketBool", True, None, None, None),
+        ("Link Start", "NodeSocketFloat", math.radians(38.5), 0.0, math.radians(170), "ANGLE"),
+        ("Link Count", "NodeSocketInt", 7, 0, 100, None),
+        ("Link Pitch", "NodeSocketFloat", 1.76, 0.1, 20.0, "DISTANCE"),
+        ("Rod Radius", "NodeSocketFloat", 1.0, 0.05, 10.0, "DISTANCE"),
+        ("Rod Proud", "NodeSocketFloat", 0.45, -5.0, 10.0, "DISTANCE"),
+        ("Center Width", "NodeSocketFloat", 4.4, 0.0, 50.0, "DISTANCE"),
+        ("Center Proud", "NodeSocketFloat", 0.85, -5.0, 10.0, "DISTANCE"),
+    ]),
+    ("Materials", [
+        ("Material", "NodeSocketMaterial", None, None, None, None),
+        ("Center Material", "NodeSocketMaterial", None, None, None, None),
+    ]),
 ]
 
 # Профиль толщины F(t), снят с исходной модели (RingBase, 2026-12-20)
@@ -58,24 +88,36 @@ THICKNESS_PROFILE = [(0.0, 1.0), (0.11, 1.0), (0.167, 0.87), (0.222, 0.70), (0.2
                      (0.333, 0.38), (0.389, 0.27), (0.444, 0.17), (0.5, 0.11), (0.611, 0.06),
                      (0.778, 0.025), (1.0, 0.0)]
 
+DEFAULT_MATERIALS = {"Material": "iJ Metal Whitegold Polished",
+                     "Center Material": "iJ Metal Yellowgold Polished"}
+
 
 def ensure_interface(ng):
-    """Сокеты по именам: недостающие добавить, существующие не трогать."""
-    names = {(it.name, it.in_out) for it in ng.interface.items_tree if it.item_type == "SOCKET"}
+    """Сокеты по именам: недостающие добавить (в свою панель), существующие не трогать."""
+    items = list(ng.interface.items_tree)
+    names = {(it.name, it.in_out) for it in items if it.item_type == "SOCKET"}
+    panels = {it.name: it for it in items if it.item_type == "PANEL"}
     if ("Geometry", "OUTPUT") not in names:
         ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     added = []
-    for name, kind, default, mn, mx, sub in SOCKETS:
-        if (name, "INPUT") in names:
-            continue
-        s = ng.interface.new_socket(name, in_out="INPUT", socket_type=kind)
-        if sub:
-            s.subtype = sub
-        s.default_value = default
-        if mn is not None:
-            s.min_value = mn
-            s.max_value = mx
-        added.append((s.identifier, default))
+    for pname, socks in SOCKETS:
+        panel = panels.get(pname)
+        for name, kind, default, mn, mx, sub in socks:
+            if (name, "INPUT") in names:
+                continue
+            if panel is None:
+                panel = ng.interface.new_panel(pname)
+                panels[pname] = panel
+            s = ng.interface.new_socket(name, in_out="INPUT", socket_type=kind, parent=panel)
+            if sub:
+                s.subtype = sub
+            if default is not None:
+                s.default_value = default
+            if mn is not None:
+                s.min_value = mn
+                s.max_value = mx
+            if default is not None:
+                added.append((s.identifier, default))
     for obj in bpy.data.objects:
         for md in obj.modifiers:
             if md.type == "NODES" and md.node_group == ng:
@@ -111,38 +153,66 @@ def build_group(name=GROUP_NAME):
             put(nd.inputs[1], b)
         return nd.outputs[0]
 
-    gi = node("NodeGroupInput", -2400, 0)
-    go = node("NodeGroupOutput", 2600, 0)
+    def xyz(a, b, c, x, y):
+        nd = node("ShaderNodeCombineXYZ", x, y)
+        for i, v in enumerate((a, b, c)):
+            put(nd.inputs[i], v)
+        return nd.outputs[0]
+
+    def sep(vec, x, y):
+        nd = node("ShaderNodeSeparateXYZ", x, y)
+        put(nd.inputs[0], vec)
+        return nd.outputs
+
+    def set_pos(geo, pos, x, y):
+        sp = node("GeometryNodeSetPosition", x, y)
+        put(sp.inputs["Geometry"], geo)
+        put(sp.inputs["Position"], pos)
+        return sp.outputs[0]
+
+    def gate(geo, cond, x, y):
+        sw = node("GeometryNodeSwitch", x, y, input_type="GEOMETRY")
+        put(sw.inputs["Switch"], cond)
+        put(sw.inputs["True"], geo)
+        return sw.outputs[0]
+
+    gi = node("NodeGroupInput", -3000, 0)
+    go = node("NodeGroupOutput", 4200, 0)
     I = lambda n: gi.outputs[n]
 
-    ri = m("MULTIPLY", I("Inner Diameter"), 0.5, -2200, 400)
-    tan_t = m("TANGENT", I("Taper"), None, -2200, 300)
+    ri = m("MULTIPLY", I("Inner Diameter"), 0.5, -2800, 600)
+    tan_t = m("TANGENT", I("Taper"), None, -2800, 500)
 
-    def thickness(theta, x, y):
-        """T(theta) по Float Curve."""
-        t = m("DIVIDE", m("ABSOLUTE", theta, None, x, y), math.pi, x + 150, y)
-        fc = node("ShaderNodeFloatCurve", x + 300, y)
-        cm = fc.mapping
-        pts = cm.curves[0].points
-        while len(pts) > 2:
-            pts.remove(pts[-1])
-        pts[0].location = THICKNESS_PROFILE[0]
-        pts[1].location = THICKNESS_PROFILE[-1]
-        for loc in THICKNESS_PROFILE[1:-1]:
-            pts.new(*loc)
-        for p in pts:
-            p.handle_type = "AUTO"
-        cm.clip_min_y = -1.0
-        cm.use_clip = False
-        cm.update()
-        put(fc.inputs["Value"], t)
-        fc.label = "Thickness Profile"
-        dt = m("SUBTRACT", I("Top Thickness"), I("Bottom Thickness"), x + 600, y - 150)
-        th = m("ADD", m("MULTIPLY", fc.outputs[0], dt, x + 800, y), I("Bottom Thickness"), x + 950, y)
-        # плоская площадка сверху: наружная поверхность не выше z = Ri + Top Flat
-        cos = m("MAXIMUM", m("COSINE", theta, None, x + 800, y - 300), 0.001, x + 950, y - 300)
-        lim = m("SUBTRACT", m("DIVIDE", m("ADD", ri, I("Top Flat"), x + 950, y - 450), cos, x + 1100, y - 300), ri, x + 1250, y - 300)
-        return m("MINIMUM", th, lim, x + 1400, y)
+    # --- общие поля: исходная точка (кривая радиуса 1 в XY) -> theta, r, сторона профиля, T
+    px, py, pz = sep(node("GeometryNodeInputPosition", -2800, 1200).outputs[0], -2650, 1200)
+    theta = m("ARCTAN2", py, px, -2450, 1300)
+    r1 = m("SQRT", m("ADD", m("MULTIPLY", px, px, -2450, 1150), m("MULTIPLY", py, py, -2450, 1050), -2300, 1150), None, -2150, 1150)
+    outer = m("GREATER_THAN", r1, 1.0, -2000, 1150)          # наружная сторона профиля
+    side = m("SIGN", pz, None, -2000, 1000)                   # сторона по ширине
+
+    t = m("DIVIDE", m("ABSOLUTE", theta, None, -2300, 1500), math.pi, -2150, 1500)
+    fc = node("ShaderNodeFloatCurve", -2000, 1600)
+    fc.label = "Thickness Profile"
+    cm = fc.mapping
+    pts = cm.curves[0].points
+    while len(pts) > 2:
+        pts.remove(pts[-1])
+    pts[0].location = THICKNESS_PROFILE[0]
+    pts[1].location = THICKNESS_PROFILE[-1]
+    for loc in THICKNESS_PROFILE[1:-1]:
+        pts.new(*loc)
+    for p in pts:
+        p.handle_type = "AUTO"
+    cm.use_clip = False
+    cm.update()
+    put(fc.inputs["Value"], t)
+    dt = m("SUBTRACT", I("Top Thickness"), I("Bottom Thickness"), -1800, 1400)
+    th = m("ADD", m("MULTIPLY", fc.outputs[0], dt, -1650, 1500), I("Bottom Thickness"), -1500, 1500)
+    cos_t = m("MAXIMUM", m("COSINE", theta, None, -1650, 1300), 0.001, -1500, 1300)
+    zf = m("ADD", ri, I("Top Flat"), -1650, 1150)
+    th = m("MINIMUM", th, m("SUBTRACT", m("DIVIDE", zf, cos_t, -1350, 1250), ri, -1200, 1250), -1050, 1500)
+    sin_t = m("SINE", theta, None, -1650, 1700)
+    cos_raw = m("COSINE", theta, None, -1650, 1800)
 
     def half_width(z, x, y):
         """H(z): плоские боковины, ширина линейна по z, сверху ограничена Width Top."""
@@ -151,163 +221,194 @@ def build_group(name=GROUP_NAME):
         w = m("MINIMUM", w, I("Width Top"), x + 750, y)
         return m("MULTIPLY", w, 0.5, x + 900, y)
 
-    def ring_positions(geo, x, y, cavity):
-        """Положить вершины трубы (путь радиуса 1 в XY, профиль ±0.5) на кольцо."""
-        pos = node("GeometryNodeInputPosition", x, y)
-        sep = node("ShaderNodeSeparateXYZ", x + 150, y)
-        put(sep.inputs[0], pos.outputs[0])
-        px, py, pz = sep.outputs
-        theta = m("ARCTAN2", py, px, x + 300, y + 200)
-        r = m("SQRT", m("ADD", m("MULTIPLY", px, px, x + 300, y), m("MULTIPLY", py, py, x + 300, y - 100), x + 450, y), None, x + 600, y)
-        outer = m("GREATER_THAN", r, 1.0, x + 750, y)
-        side = m("SIGN", pz, None, x + 750, y - 200)
-        th = thickness(theta, x + 300, y + 500)
-        if cavity:
-            depth = m("MINIMUM", I("Cavity Depth"), m("SUBTRACT", th, I("Cavity Wall"), x + 1300, y + 400), x + 1450, y + 400)
-            # внутренняя грань катера — на 0.3 мм внутри пальца, чтобы срез был чистым
-            rad = m("ADD", ri, m("SUBTRACT", m("MULTIPLY", outer, m("ADD", depth, 0.3, x + 1600, y + 300), x + 1750, y + 300), 0.3, x + 1900, y + 300), x + 2050, y + 300)
+    def on_ring(geo, rad, hw, x, y):
+        """Точку с углом theta положить на радиус rad в плоскость XZ, y = side * hw."""
+        nx = m("MULTIPLY", rad, sin_t, x, y + 100)
+        nz = m("MULTIPLY", rad, cos_raw, x, y)
+        if hw is None:
+            ny = 0.0
         else:
-            rad = m("ADD", ri, m("MULTIPLY", outer, th, x + 1600, y + 300), x + 1750, y + 300)
-        nx = m("MULTIPLY", rad, m("SINE", theta, None, x + 1900, y + 100), x + 2200, y + 100)
-        nz = m("MULTIPLY", rad, m("COSINE", theta, None, x + 1900, y), x + 2200, y)
-        hw = half_width(nz, x + 1300, y - 400)
-        if cavity:
-            hw = m("SUBTRACT", hw, I("Side Wall"), x + 2250, y - 400)
-        ny = m("MULTIPLY", side, hw, x + 2400, y - 300)
-        comb = node("ShaderNodeCombineXYZ", x + 2550, y)
-        put(comb.inputs[0], nx)
-        put(comb.inputs[1], ny)
-        put(comb.inputs[2], nz)
-        sp = node("GeometryNodeSetPosition", x + 2700, y + 300)
-        put(sp.inputs["Geometry"], geo)
-        put(sp.inputs["Position"], comb.outputs[0])
-        return sp.outputs[0]
+            ny = m("MULTIPLY", side, hw(nz), x + 150, y - 100)
+        return set_pos(geo, xyz(nx, ny, nz, x + 300, y), x + 450, y)
 
-    prof = node("GeometryNodeCurvePrimitiveQuadrilateral", -1800, -300)
+    prof = node("GeometryNodeCurvePrimitiveQuadrilateral", -2400, -300)
     put(prof.inputs["Width"], 1.0)
     put(prof.inputs["Height"], 1.0)
 
     # --- шинка
-    circ = node("GeometryNodeCurvePrimitiveCircle", -1800, 0)
+    circ = node("GeometryNodeCurvePrimitiveCircle", -2400, 0)
     put(circ.inputs["Resolution"], RES)
     put(circ.inputs["Radius"], 1.0)
-    c2m = node("GeometryNodeCurveToMesh", -1600, 0)
+    c2m = node("GeometryNodeCurveToMesh", -2200, 0)
     put(c2m.inputs["Curve"], circ.outputs[0])
     put(c2m.inputs["Profile Curve"], prof.outputs[0])
-    shank = ring_positions(c2m.outputs[0], -1400, 0, cavity=False)
+    shank = on_ring(c2m.outputs[0], m("ADD", ri, m("MULTIPLY", outer, th, -2000, -100), -1850, -100),
+                    lambda z: half_width(z, -1700, -400), -1500, 0)
 
     # --- выборка
-    arc = node("GeometryNodeCurveArc", -1800, -1500, mode="RADIUS")
-    sweep = m("MULTIPLY", I("Cavity Angle"), 2.0, -2100, -1600)
-    f2i = node("FunctionNodeFloatToInt", -1950, -1500)
-    put(f2i.inputs[0], m("MULTIPLY", sweep, RES / (2 * math.pi), -2100, -1450))
+    arc = node("GeometryNodeCurveArc", -2400, -1500, mode="RADIUS")
+    sweep = m("MULTIPLY", I("Cavity Angle"), 2.0, -2700, -1600)
+    f2i = node("FunctionNodeFloatToInt", -2550, -1500)
+    put(f2i.inputs[0], m("MULTIPLY", sweep, RES / (2 * math.pi), -2700, -1450))
     put(arc.inputs["Resolution"], f2i.outputs[0])
     put(arc.inputs["Radius"], 1.0)
-    put(arc.inputs["Start Angle"], m("MULTIPLY", I("Cavity Angle"), -1.0, -2100, -1700))
+    put(arc.inputs["Start Angle"], m("MULTIPLY", I("Cavity Angle"), -1.0, -2700, -1700))
     put(arc.inputs["Sweep Angle"], sweep)
-    c2m2 = node("GeometryNodeCurveToMesh", -1600, -1500)
+    c2m2 = node("GeometryNodeCurveToMesh", -2200, -1500)
     put(c2m2.inputs["Curve"], arc.outputs["Curve"])
     put(c2m2.inputs["Profile Curve"], prof.outputs[0])
     put(c2m2.inputs["Fill Caps"], True)
-    cav = ring_positions(c2m2.outputs[0], -1400, -1500, cavity=True)
+    depth = m("MINIMUM", I("Cavity Depth"), m("SUBTRACT", th, I("Cavity Wall"), -2000, -1300), -1850, -1300)
+    # внутренняя грань катера — на 0.3 мм внутри пальца, чтобы срез был чистым
+    cav_r = m("ADD", ri, m("SUBTRACT", m("MULTIPLY", outer, m("ADD", depth, 0.3, -1700, -1300), -1550, -1300), 0.3, -1400, -1300), -1250, -1300)
+    cav = on_ring(c2m2.outputs[0], cav_r,
+                  lambda z: m("SUBTRACT", half_width(z, -1700, -1900), I("Side Wall"), -750, -1900), -1100, -1500)
 
     # --- шатон: усечённая пирамида на площадке (Convex Hull трёх прямоугольников)
-    zf = m("ADD", ri, I("Top Flat"), 200, 900)
-    flat_sel = node("GeometryNodeSeparateGeometry", 200, 700, domain="POINT")
+    flat_sel = node("GeometryNodeSeparateGeometry", -1100, 700, domain="POINT")
     put(flat_sel.inputs["Geometry"], shank)
-    pz = node("ShaderNodeSeparateXYZ", 0, 600)
-    put(pz.inputs[0], node("GeometryNodeInputPosition", -150, 600).outputs[0])
-    put(flat_sel.inputs["Selection"], m("GREATER_THAN", pz.outputs[2], m("SUBTRACT", zf, 0.001, 0, 750), 100, 600))
-    bb = node("GeometryNodeBoundBox", 400, 700)
+    qz = sep(node("GeometryNodeInputPosition", -1400, 600).outputs[0], -1250, 600)[2]
+    put(flat_sel.inputs["Selection"], m("GREATER_THAN", qz, m("SUBTRACT", zf, 0.001, -1250, 750), -1100, 600))
+    bb = node("GeometryNodeBoundBox", -900, 700)
     put(bb.inputs["Geometry"], flat_sel.outputs[0])
-    vsub = node("ShaderNodeVectorMath", 600, 750, operation="SUBTRACT")
+    vsub = node("ShaderNodeVectorMath", -700, 750, operation="SUBTRACT")
     put(vsub.inputs[0], bb.outputs["Max"])
     put(vsub.inputs[1], bb.outputs["Min"])
-    vmid = node("ShaderNodeVectorMath", 600, 600, operation="MULTIPLY_ADD")
+    vmid = node("ShaderNodeVectorMath", -700, 600, operation="MULTIPLY_ADD")
     put(vmid.inputs[0], vsub.outputs[0])
     put(vmid.inputs[1], (0.5, 0.5, 0.5))
     put(vmid.inputs[2], bb.outputs["Min"])
-    fsize = node("ShaderNodeSeparateXYZ", 800, 750)
-    put(fsize.inputs[0], vsub.outputs[0])
-    fmid = node("ShaderNodeSeparateXYZ", 800, 600)
-    put(fmid.inputs[0], vmid.outputs[0])
+    fx, fy, _ = sep(vsub.outputs[0], -500, 750)
+    cx, cy, _ = sep(vmid.outputs[0], -500, 600)
 
-    def rect(sx, sy, cx, cy, cz, x, y):
-        """Плоский прямоугольник (Cube высотой 0) — только вершины для Convex Hull."""
-        cube = node("GeometryNodeMeshCube", x, y)
-        sz = node("ShaderNodeCombineXYZ", x - 150, y)
-        put(sz.inputs[0], sx)
-        put(sz.inputs[1], sy)
-        put(sz.inputs[2], 0.0)
-        put(cube.inputs["Size"], sz.outputs[0])
-        put(cube.inputs["Vertices X"], 2)
-        put(cube.inputs["Vertices Y"], 2)
-        put(cube.inputs["Vertices Z"], 2)
+    def box(sx, sy, z0, z1, x, y):
+        """Cube sx × sy × (z1 - z0) над центром площадки; z0 == z1 — плоский прямоугольник."""
+        c = node("GeometryNodeMeshCube", x, y)
+        put(c.inputs["Size"], xyz(sx, sy, m("SUBTRACT", z1, z0, x - 300, y - 100), x - 150, y))
         tr = node("GeometryNodeTransform", x + 150, y)
-        c = node("ShaderNodeCombineXYZ", x, y - 150)
-        put(c.inputs[0], cx)
-        put(c.inputs[1], cy)
-        put(c.inputs[2], cz)
-        put(tr.inputs["Geometry"], cube.outputs[0])
-        put(tr.inputs["Translation"], c.outputs[0])
+        put(tr.inputs["Geometry"], c.outputs[0])
+        put(tr.inputs["Translation"], xyz(cx, cy, m("MULTIPLY", m("ADD", z0, z1, x - 300, y - 250), 0.5, x - 150, y - 250), x, y - 150))
         return tr.outputs[0]
 
-    fx, fy = fsize.outputs[0], fsize.outputs[1]
-    cx, cy = fmid.outputs[0], fmid.outputs[1]
-    ztop = m("ADD", zf, I("Head Height"), 1000, 900)
-    top = rect(I("Head Top"), I("Head Top"), cx, cy, ztop, 1200, 1100)
-    base = rect(fx, fy, cx, cy, zf, 1200, 800)
+    ztop = m("ADD", zf, I("Head Height"), -300, 900)
+    zlow = m("SUBTRACT", zf, 0.3, -300, 450)
+    top = box(I("Head Top"), I("Head Top"), ztop, ztop, 0, 1100)
+    base = box(fx, fy, zf, zf, 0, 800)
     # нижний прямоугольник чуть уже и ниже площадки — перекрытие с шинкой для Boolean
-    low = rect(m("SUBTRACT", fx, 0.2, 1000, 500), m("SUBTRACT", fy, 0.2, 1000, 450), cx, cy,
-               m("SUBTRACT", zf, 0.3, 1000, 400), 1200, 500)
-    jn = node("GeometryNodeJoinGeometry", 1500, 900)
+    low = box(m("SUBTRACT", fx, 0.2, -300, 550), m("SUBTRACT", fy, 0.2, -300, 500), zlow, zlow, 0, 500)
+    jn = node("GeometryNodeJoinGeometry", 300, 900)
     for g in (low, base, top):
         put(jn.inputs[0], g)
-    hull = node("GeometryNodeConvexHull", 1650, 900)
+    hull = node("GeometryNodeConvexHull", 450, 900)
     put(hull.inputs[0], jn.outputs[0])
-    uni = node("GeometryNodeMeshBoolean", 1850, 300, operation="UNION", solver="MANIFOLD")
+
+    # --- звенья
+    def link_path(proud, x, y):
+        """Кривая центров стержней: дуга от Link Start вниз до низа, r = Ri + T - R + proud."""
+        a = node("GeometryNodeCurveArc", x, y, mode="RADIUS")
+        put(a.inputs["Resolution"], 256)
+        put(a.inputs["Radius"], 1.0)
+        put(a.inputs["Start Angle"], I("Link Start"))
+        put(a.inputs["Sweep Angle"], m("SUBTRACT", math.pi, I("Link Start"), x - 150, y - 100))
+        rad = m("ADD", m("ADD", ri, th, x, y - 250), m("SUBTRACT", proud, I("Rod Radius"), x, y - 350), x + 150, y - 250)
+        return on_ring(a.outputs["Curve"], rad, None, x + 300, y)
+
+    def rods(path, offset, depth_, extra, x, y):
+        """Link Count + extra точек на path с шагом Link Pitch (+ offset), зеркально по X; стержни вдоль Y."""
+        pts_ = node("GeometryNodePoints", x, y)
+        put(pts_.inputs["Count"], node("FunctionNodeIntegerMath", x - 150, y + 100, operation="ADD").outputs[0])
+        cnt = pts_.inputs["Count"].links[0].from_node
+        put(cnt.inputs[0], I("Link Count"))
+        put(cnt.inputs[1], extra)
+        sc = node("GeometryNodeSampleCurve", x, y - 250, mode="LENGTH", data_type="FLOAT")
+        put(sc.inputs["Curves"], path)
+        idx = node("GeometryNodeInputIndex", x - 300, y - 300).outputs[0]
+        put(sc.inputs["Length"], m("ADD", m("MULTIPLY", idx, I("Link Pitch"), x - 150, y - 300), offset, x - 150, y - 400))
+        p = set_pos(pts_.outputs[0], sc.outputs["Position"], x + 200, y)
+        mir = node("GeometryNodeTransform", x + 350, y - 150)
+        put(mir.inputs["Geometry"], p)
+        put(mir.inputs["Scale"], (-1.0, 1.0, 1.0))
+        both = node("GeometryNodeJoinGeometry", x + 500, y)
+        put(both.inputs[0], mir.outputs[0])
+        put(both.inputs[0], p)
+        cyl = node("GeometryNodeMeshCylinder", x + 350, y - 400)
+        put(cyl.inputs["Vertices"], ROD_VERTS)
+        put(cyl.inputs["Radius"], I("Rod Radius"))
+        put(cyl.inputs["Depth"], depth_)
+        rot = node("GeometryNodeTransform", x + 500, y - 400)
+        put(rot.inputs["Geometry"], cyl.outputs["Mesh"])
+        put(rot.inputs["Rotation"], (math.pi / 2, 0.0, 0.0))
+        iop = node("GeometryNodeInstanceOnPoints", x + 700, y)
+        put(iop.inputs["Points"], both.outputs[0])
+        put(iop.inputs["Instance"], rot.outputs[0])
+        # номер стержня — чтобы после Realize снова разложить их по отдельным операндам
+        st = node("GeometryNodeStoreNamedAttribute", x + 850, y, data_type="INT", domain="INSTANCE")
+        st.inputs["Name"].default_value = "_rr_rod"
+        put(st.inputs["Geometry"], iop.outputs[0])
+        put(st.inputs["Value"], node("GeometryNodeInputIndex", x + 700, y - 200).outputs[0])
+        rz = node("GeometryNodeRealizeInstances", x + 1000, y)
+        put(rz.inputs["Geometry"], st.outputs[0])
+        return rz.outputs[0]
+
+    def split(geo, x, y):
+        na = node("GeometryNodeInputNamedAttribute", x, y - 200, data_type="INT")
+        na.inputs["Name"].default_value = "_rr_rod"
+        s = node("GeometryNodeSplitToInstances", x + 150, y, domain="FACE")
+        put(s.inputs["Geometry"], geo)
+        put(s.inputs["Group ID"], na.outputs[0])
+        return s.outputs[0]
+
+    half_pitch = m("MULTIPLY", I("Link Pitch"), 0.5, 200, -2600)
+    white = rods(link_path(I("Rod Proud"), 0, -2400), half_pitch, 2.0, 0, 600, -2400)
+    # торцы белых стержней — в плоскости боковин: y = sign(y) * H(z)
+    wx, wy, wz = sep(node("GeometryNodeInputPosition", 1600, -2700).outputs[0], 1750, -2700)
+    white = set_pos(white, xyz(wx, m("MULTIPLY", m("SIGN", wy, None, 1900, -2800), half_width(wz, 1600, -3000), 2600, -2800), wz, 2750, -2700), 2900, -2400)
+    center = rods(link_path(I("Center Proud"), 0, -3600), 0.0, I("Center Width"), 1, 600, -3600)
+
+    links_on = I("Links")
+    uni = node("GeometryNodeMeshBoolean", 3100, 300, operation="UNION", solver="MANIFOLD")
+    put(uni.inputs["Mesh 2"], gate(split(white, 3000, -2400), links_on, 3100, -2400))
     put(uni.inputs["Mesh 2"], hull.outputs[0])
     put(uni.inputs["Mesh 2"], shank)
 
     # --- катеры: выборка, гнездо площадки, окно под камень
-    def box(sx, sy, z0, z1, x, y):
-        c = node("GeometryNodeMeshCube", x, y)
-        sz = node("ShaderNodeCombineXYZ", x - 150, y)
-        put(sz.inputs[0], sx)
-        put(sz.inputs[1], sy)
-        put(sz.inputs[2], m("SUBTRACT", z1, z0, x - 300, y - 100))
-        put(c.inputs["Size"], sz.outputs[0])
-        tr = node("GeometryNodeTransform", x + 150, y)
-        cc = node("ShaderNodeCombineXYZ", x, y - 150)
-        put(cc.inputs[0], cx)
-        put(cc.inputs[1], cy)
-        put(cc.inputs[2], m("MULTIPLY", m("ADD", z0, z1, x - 300, y - 250), 0.5, x - 150, y - 250))
-        put(tr.inputs["Geometry"], c.outputs[0])
-        put(tr.inputs["Translation"], cc.outputs[0])
-        return tr.outputs[0]
-
-    def gate(geo, cond, x, y):
-        sw = node("GeometryNodeSwitch", x, y, input_type="GEOMETRY")
-        put(sw.inputs["Switch"], cond)
-        put(sw.inputs["True"], geo)
-        return sw.outputs[0]
-
     pocket = box(I("Pocket Size"), I("Pocket Size"), m("SUBTRACT", ztop, I("Pocket Depth"), 1000, -200),
                  m("ADD", ztop, 1.0, 1000, -250), 1300, -200)
     window = box(I("Window"), I("Window"), m("SUBTRACT", ri, 0.5, 1000, -500),
                  m("ADD", ztop, 1.0, 1000, -550), 1300, -500)
-    cutters = [gate(cav, I("Cavity"), 1600, -900),
+    cav_g = gate(cav, I("Cavity"), 2600, -1500)
+    cutters = [cav_g,
                gate(pocket, m("GREATER_THAN", m("MINIMUM", I("Pocket Size"), I("Pocket Depth"), 1450, -300), 0.0, 1550, -300), 1600, -200),
                gate(window, m("GREATER_THAN", I("Window"), 0.0, 1550, -600), 1600, -500)]
-    boo = node("GeometryNodeMeshBoolean", 2100, 0, operation="DIFFERENCE", solver="MANIFOLD")
+    boo = node("GeometryNodeMeshBoolean", 3300, 0, operation="DIFFERENCE", solver="MANIFOLD")
     put(boo.inputs["Mesh 1"], uni.outputs[0])
     for c in reversed(cutters):
         put(boo.inputs["Mesh 2"], c)
-    put(go.inputs[0], boo.outputs[0])
+    body = node("GeometryNodeSetMaterial", 3500, 0)
+    put(body.inputs["Geometry"], boo.outputs[0])
+    put(body.inputs["Material"], I("Material"))
+
+    # полоса: стержни склеить между собой, вычесть выборку
+    cu = node("GeometryNodeMeshBoolean", 3100, -3600, operation="UNION", solver="MANIFOLD")
+    put(cu.inputs["Mesh 2"], split(center, 2900, -3600))
+    cd = node("GeometryNodeMeshBoolean", 3300, -3600, operation="DIFFERENCE", solver="MANIFOLD")
+    put(cd.inputs["Mesh 1"], cu.outputs[0])
+    put(cd.inputs["Mesh 2"], cav_g)
+    cmat = node("GeometryNodeSetMaterial", 3500, -3600)
+    put(cmat.inputs["Geometry"], cd.outputs[0])
+    put(cmat.inputs["Material"], I("Center Material"))
+
+    out = node("GeometryNodeJoinGeometry", 3800, 0)
+    put(out.inputs[0], gate(cmat.outputs[0], links_on, 3650, -3600))
+    put(out.inputs[0], body.outputs[0])
+    clean = node("GeometryNodeRemoveAttribute", 3950, 0)
+    put(clean.inputs["Geometry"], out.outputs[0])
+    clean.inputs["Name"].default_value = "_rr_rod"
+    put(go.inputs[0], clean.outputs[0])
     return ng
 
 
-def setup(name="RolexGN", collection="RolexGN", location=(0, 0, 0)):
+def setup(name="RolexGN", collection="RolexGN", location=(30, 0, 0)):
     """Объект с модификатором группы (и Smooth by Angle, если есть в файле)."""
     ng = build_group()
     coll = bpy.data.collections.get(collection)
@@ -323,6 +424,10 @@ def setup(name="RolexGN", collection="RolexGN", location=(0, 0, 0)):
     if md is None:
         md = obj.modifiers.new(GROUP_NAME, "NODES")
         md.node_group = ng
+        ids = {it.name: it.identifier for it in ng.interface.items_tree if it.item_type == "SOCKET"}
+        for sock, mat in DEFAULT_MATERIALS.items():
+            if mat in bpy.data.materials:
+                getattr(md.properties.inputs, ids[sock]).value = bpy.data.materials[mat]
         sba = bpy.data.node_groups.get("Smooth by Angle")
         if sba:
             s = obj.modifiers.new("Smooth by Angle", "NODES")
