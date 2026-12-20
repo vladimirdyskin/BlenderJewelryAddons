@@ -248,8 +248,10 @@ def build_group(name=GROUP_NAME):
         return set_pos(geo, xyz(nx, ny, nz, x + 300, y), x + 450, y)
 
     prof = node("GeometryNodeCurvePrimitiveQuadrilateral", -2400, -300)
-    put(prof.inputs["Width"], 1.0)
-    put(prof.inputs["Height"], 1.0)
+    # профиль маленький (0.02): у ломаной дуги касательная на конце = хорда, и смещение профиля
+    # уходит вбок — при профиле 1×1 торцы лент косые (~0.7°); при 0.02 торцы радиальные
+    put(prof.inputs["Width"], 0.02)
+    put(prof.inputs["Height"], 0.02)
 
     # --- шинка
     circ = node("GeometryNodeCurvePrimitiveCircle", -2400, 0)
@@ -475,13 +477,15 @@ def build_group(name=GROUP_NAME):
     env_ext = m("DIVIDE", m("ADD", I("Rod Radius"), 0.3, 950, -6700), m("ADD", ri, 1.0, 950, -6800), 1100, -6750)
     w_env = m("ADD", I("Center Width"), 0.1, 1300, -7000)
     env_top = node("GeometryNodeMeshBoolean", 2700, -6800, operation="UNION", solver="MANIFOLD")
-    put(env_top.inputs["Mesh 2"], band_mesh(I("Link Start"), m("ADD", span, env_ext, 1300, -6800),
+    # у шатона полоса срезана радиальной плоскостью через центр первого стержня (Link Start): над
+    # поверхностью — ровно по Link Start, ниже — на 0.06 мм дальше (торцы частей не совпадают)
+    bd2 = m("MULTIPLY", bd, 2.0, 1100, -6650)
+    put(env_top.inputs["Mesh 2"], band_mesh(m("ADD", I("Link Start"), bd2, 1200, -6650), m("SUBTRACT", m("ADD", span, env_ext, 1300, -6800), bd2, 1400, -6800),
                                             radial(seat_r, m("ADD", th, 0.02, 1900, -6900), 2000, -6900), 1500, -6700,
                                             width=w_env, tilt=True))
     # вертикальная часть оболочки длиннее наклонной: торцы не совпадают
     env_ext2 = m("ADD", env_ext, m("DIVIDE", 0.05, m("ADD", ri, 1.0, 950, -7200), 1100, -7200), 1250, -7200)
-    put(env_top.inputs["Mesh 2"], band_mesh(m("SUBTRACT", I("Link Start"), env_ext2, 1200, -7300),
-                                            m("ADD", span, m("MULTIPLY", env_ext2, 2.0, 1200, -7400), 1300, -7350),
+    put(env_top.inputs["Mesh 2"], band_mesh(I("Link Start"), m("ADD", span, env_ext2, 1300, -7350),
                                             radial(th, m("ADD", th, 3.0, 1900, -7400), 2000, -7400), 1500, -7300,
                                             width=w_env))
     env_top = env_top.outputs[0]
