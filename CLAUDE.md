@@ -228,6 +228,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   в центре габарита). Рамка: контур верхних граней (normal.z > 0.5) → кривая, сдвиг внутрь по перпендикуляру
   (сторона — Raycast) → Fill Curve → призма; ромбы ∩ призма, острова меньше `Min Hole Area` выбрасываются,
   потом Difference. `new()` ставит модификатор перед закреплённым Smooth by Angle — индекс брать по имени.
+  Мастер-версия — ассет в `MyAssets.blend` (MyAsset), обновлять `publish()` из скрипта на этом файле.
 - `tools/nodes/gn_solidify_xy_build.py` — группа `Solidify XY`: толщина строго в плоскости XY
   (Z не меняется), Thickness = реальная толщина по нормали.
 - `tools/nodes/gn_magen_david_build.py` — группа `My_Magen_David`: плоский Маген Давид в XY (луч по +Y),

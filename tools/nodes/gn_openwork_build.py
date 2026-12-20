@@ -32,6 +32,7 @@ My_Openwork — прорезной узор (ромбическая решётк
 import bpy
 
 GROUP_NAME = "My_Openwork"
+CATALOG_ID = "0d8c4291-31b6-4372-87df-d74166d6de54"     # MyAsset
 
 # (имя, тип, default, min, max)
 SOCKETS = [
@@ -129,6 +130,7 @@ def build_group(name=GROUP_NAME):
     ng = bpy.data.node_groups.get(name)
     if ng is None:
         ng = bpy.data.node_groups.new(name, "GeometryNodeTree")
+    ng.is_modifier = True
     ng.nodes.clear()
     ensure_interface(ng)
     b = B(ng)
@@ -320,6 +322,15 @@ def setup(ob, before="Curve", values=None):
         getattr(md.properties.inputs, ids[k]).value = v
     ob.update_tag()
     return md
+
+
+def publish():
+    """Группа — ассетом в каталог MyAsset (запуск на MyAssets.blend; файл сохраняет вызывающий)."""
+    ng = build_group()
+    ng.use_fake_user = True
+    ng.asset_mark()
+    ng.asset_data.catalog_id = CATALOG_ID
+    return ng
 
 
 def main():
