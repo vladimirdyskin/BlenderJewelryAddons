@@ -13,6 +13,8 @@ My_Rolex_Ring — мужское кольцо «Rolex»: сужающаяся ш
     внутренняя вершина на Ri, наружная на Ri + T
     половина ширины H(z) = min(Width Top, Width Bottom + 2 (z + Ri + Bottom Thickness) tan(Taper)) / 2
             — боковины плоские: ширина линейна по высоте z, низ шинки = Width Bottom
+    сверху площадка: наружная поверхность обрезана плоскостью z = Ri + Top Flat (под пирамиду шатона),
+    толщина T дальше везде = min(T, (Ri + Top Flat) / cos(theta) - Ri)
 Выборка — канал на внутренней стороне шинки, дуга |theta| <= Cavity Angle:
     глубина от пальца min(Cavity Depth, T - Cavity Wall), бортики Side Wall: половина ширины H(z) - Side Wall.
 
@@ -30,6 +32,7 @@ SOCKETS = [
     ("Inner Diameter", "NodeSocketFloat", 18.14, 1.0, 100.0, "DISTANCE"),
     ("Bottom Thickness", "NodeSocketFloat", 0.94, 0.1, 20.0, "DISTANCE"),
     ("Top Thickness", "NodeSocketFloat", 4.1, 0.1, 30.0, "DISTANCE"),
+    ("Top Flat", "NodeSocketFloat", 1.8, 0.05, 20.0, "DISTANCE"),
     ("Width Bottom", "NodeSocketFloat", 5.68, 0.1, 50.0, "DISTANCE"),
     ("Width Top", "NodeSocketFloat", 12.76, 0.1, 50.0, "DISTANCE"),
     ("Taper", "NodeSocketFloat", math.radians(9.5), 0.0, math.radians(80), "ANGLE"),
@@ -125,7 +128,11 @@ def build_group(name=GROUP_NAME):
         put(fc.inputs["Value"], t)
         fc.label = "Thickness Profile"
         dt = m("SUBTRACT", I("Top Thickness"), I("Bottom Thickness"), x + 600, y - 150)
-        return m("ADD", m("MULTIPLY", fc.outputs[0], dt, x + 800, y), I("Bottom Thickness"), x + 950, y)
+        th = m("ADD", m("MULTIPLY", fc.outputs[0], dt, x + 800, y), I("Bottom Thickness"), x + 950, y)
+        # плоская площадка сверху: наружная поверхность не выше z = Ri + Top Flat
+        cos = m("MAXIMUM", m("COSINE", theta, None, x + 800, y - 300), 0.001, x + 950, y - 300)
+        lim = m("SUBTRACT", m("DIVIDE", m("ADD", ri, I("Top Flat"), x + 950, y - 450), cos, x + 1100, y - 300), ri, x + 1250, y - 300)
+        return m("MINIMUM", th, lim, x + 1400, y)
 
     def half_width(z, x, y):
         """H(z): плоские боковины, ширина линейна по z, сверху ограничена Width Top."""
