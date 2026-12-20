@@ -18,7 +18,8 @@ theta = atan2(y, x) исходной точки — одно поле на вс�
     половина ширины H(z) = min(Width Top, Width Bottom + 2 (z + Ri + Bottom Thickness) tan(Taper)) / 2
             — боковины плоские: ширина линейна по высоте z, низ шинки = Width Bottom
 Выборка — канал на внутренней стороне шинки, дуга |theta| <= Cavity Angle:
-    глубина от пальца min(Cavity Depth, T - Cavity Wall), бортики Side Wall: половина ширины H(z) - Side Wall.
+    глубина от пальца min(Cavity Depth, T - Cavity Wall), бортики Side Wall: половина ширины H(z) - Side Wall;
+    под гнездом шатона металла не меньше Seat Floor (верх выборки не выше дна гнезда - Seat Floor).
 Шатон — усечённая пирамида: основание = площадка (Bounding Box вершин шинки на z = Ri + Top Flat),
     верх — квадрат Head Top на высоте Head Height над площадкой; Convex Hull. Сверху гнездо
     Pocket Size × Pocket Depth под пластину с камнем, насквозь до выборки — окно Window.
@@ -30,7 +31,12 @@ theta = atan2(y, x) исходной точки — одно поле на вс�
     в плоскостях боковин (y = ±H(z) по каждой вершине торца), середина уходит под полосу.
 Белые стержни и шатон объединяются с шинкой (Mesh Boolean Union, Manifold, каждый стержень —
 отдельный операнд через Split to Instances), потом вычитаются выборка, гнездо и окно.
-Полоса — отдельный материал (Center Material): свой Union и та же выборка вычитается.
+Полоса — отдельный материал (Center Material): свой Union и та же выборка вычитается; из белого
+металла полоса вычитается, чтобы два металла не занимали один объём. Под полосой — лента-паз
+до выборки (не мельче Groove Depth), она входит в полосу: дно паза гладкое, без острых гребней
+белого металла между стержнями и без плёнки над выборкой. Низ стержней не опускается ниже Ri + 0.1 (не торчит в палец).
+Боковины: шинка шире на SIDE_OVER, белые стержни длиннее на ROD_OVER, а плоскости y = ±H(z) задают
+катеры-бруски за боковинами — иначе торцы стержней совпадают с боковинами и Boolean оставляет обрывки.
 
 Скрипт идемпотентен: группа пересобирается на месте, сокеты только добавляются.
 """
@@ -40,6 +46,8 @@ import bpy
 
 GROUP_NAME = "My_Rolex_Ring"
 RES = 360          # сегментов шинки по окружности
+SIDE_OVER = 0.05   # шинка шире боковин на столько — боковины срезает катер (без совпадающих граней)
+ROD_OVER = 0.3     # белые стержни длиннее боковин на столько — торцы срезает тот же катер
 ROD_VERTS = 32     # вершин по окружности стержня
 
 # панель -> [(имя, тип, default, min, max, subtype)]
@@ -65,6 +73,7 @@ SOCKETS = [
         ("Head Top", "NodeSocketFloat", 8.88, 0.1, 50.0, "DISTANCE"),
         ("Pocket Size", "NodeSocketFloat", 8.14, 0.0, 50.0, "DISTANCE"),
         ("Pocket Depth", "NodeSocketFloat", 1.65, 0.0, 20.0, "DISTANCE"),
+        ("Seat Floor", "NodeSocketFloat", 0.8, 0.0, 20.0, "DISTANCE"),
         ("Window", "NodeSocketFloat", 5.52, 0.0, 50.0, "DISTANCE"),
     ]),
     ("Links", [
@@ -76,6 +85,7 @@ SOCKETS = [
         ("Rod Proud", "NodeSocketFloat", 0.45, -5.0, 10.0, "DISTANCE"),
         ("Center Width", "NodeSocketFloat", 4.4, 0.0, 50.0, "DISTANCE"),
         ("Center Proud", "NodeSocketFloat", 0.85, -5.0, 10.0, "DISTANCE"),
+        ("Groove Depth", "NodeSocketFloat", 0.6, 0.0, 10.0, "DISTANCE"),
     ]),
     ("Materials", [
         ("Material", "NodeSocketMaterial", None, None, None, None),
@@ -243,7 +253,7 @@ def build_group(name=GROUP_NAME):
     put(c2m.inputs["Curve"], circ.outputs[0])
     put(c2m.inputs["Profile Curve"], prof.outputs[0])
     shank = on_ring(c2m.outputs[0], m("ADD", ri, m("MULTIPLY", outer, th, -2000, -100), -1850, -100),
-                    lambda z: half_width(z, -1700, -400), -1500, 0)
+                    lambda z: m("ADD", half_width(z, -1700, -400), SIDE_OVER, -750, -400), -1500, 0)
 
     # --- выборка
     arc = node("GeometryNodeCurveArc", -2400, -1500, mode="RADIUS")
@@ -259,6 +269,10 @@ def build_group(name=GROUP_NAME):
     put(c2m2.inputs["Profile Curve"], prof.outputs[0])
     put(c2m2.inputs["Fill Caps"], True)
     depth = m("MINIMUM", I("Cavity Depth"), m("SUBTRACT", th, I("Cavity Wall"), -2000, -1300), -1850, -1300)
+    # под гнездом шатона металла не меньше Seat Floor: верх выборки не выше z = дно гнезда - Seat Floor
+    z_floor = m("SUBTRACT", m("ADD", zf, m("SUBTRACT", I("Head Height"), I("Pocket Depth"), -2300, -1100), -2150, -1100),
+                I("Seat Floor"), -2000, -1100)
+    depth = m("MINIMUM", depth, m("SUBTRACT", m("DIVIDE", z_floor, cos_t, -1850, -1100), ri, -1700, -1100), -1550, -1200)
     # внутренняя грань катера — на 0.3 мм внутри пальца, чтобы срез был чистым
     cav_r = m("ADD", ri, m("SUBTRACT", m("MULTIPLY", outer, m("ADD", depth, 0.3, -1700, -1300), -1550, -1300), 0.3, -1400, -1300), -1250, -1300)
     cav = on_ring(c2m2.outputs[0], cav_r,
@@ -348,7 +362,13 @@ def build_group(name=GROUP_NAME):
         put(st.inputs["Value"], node("GeometryNodeInputIndex", x + 700, y - 200).outputs[0])
         rz = node("GeometryNodeRealizeInstances", x + 1000, y)
         put(rz.inputs["Geometry"], st.outputs[0])
-        return rz.outputs[0]
+        # низ стержня не глубже пальца: вершины ближе Ri + 0.1 к оси — на этот радиус
+        qx, qy, qz = sep(node("GeometryNodeInputPosition", x + 1000, y - 300).outputs[0], x + 1150, y - 300)
+        qr = m("SQRT", m("ADD", m("MULTIPLY", qx, qx, x + 1300, y - 250), m("MULTIPLY", qz, qz, x + 1300, y - 350), x + 1450, y - 300), None, x + 1600, y - 300)
+        k = m("DIVIDE", m("MAXIMUM", qr, m("ADD", ri, 0.1, x + 1600, y - 450), x + 1750, y - 300),
+              m("MAXIMUM", qr, 1e-6, x + 1750, y - 450), x + 1900, y - 300)
+        clamped = set_pos(rz.outputs[0], xyz(m("MULTIPLY", qx, k, x + 2050, y - 250), qy, m("MULTIPLY", qz, k, x + 2050, y - 350), x + 2200, y - 300), x + 2350, y)
+        return clamped, p
 
     def split(geo, x, y):
         na = node("GeometryNodeInputNamedAttribute", x, y - 200, data_type="INT")
@@ -359,11 +379,50 @@ def build_group(name=GROUP_NAME):
         return s.outputs[0]
 
     half_pitch = m("MULTIPLY", I("Link Pitch"), 0.5, 200, -2600)
-    white = rods(link_path(I("Rod Proud"), 0, -2400), half_pitch, 2.0, 0, 600, -2400)
+    white, _ = rods(link_path(I("Rod Proud"), 0, -2400), half_pitch, 2.0, 0, 600, -2400)
     # торцы белых стержней — в плоскости боковин: y = sign(y) * H(z)
     wx, wy, wz = sep(node("GeometryNodeInputPosition", 1600, -2700).outputs[0], 1750, -2700)
-    white = set_pos(white, xyz(wx, m("MULTIPLY", m("SIGN", wy, None, 1900, -2800), half_width(wz, 1600, -3000), 2600, -2800), wz, 2750, -2700), 2900, -2400)
-    center = rods(link_path(I("Center Proud"), 0, -3600), 0.0, I("Center Width"), 1, 600, -3600)
+    white = set_pos(white, xyz(wx, m("MULTIPLY", m("SIGN", wy, None, 1900, -2800), m("ADD", half_width(wz, 1600, -3000), ROD_OVER, 2500, -3000), 2600, -2800), wz, 2750, -2700), 2900, -2400)
+    center, cpts = rods(link_path(I("Center Proud"), 0, -3600), 0.0, I("Center Width"), 1, 600, -3600)
+
+    # паз под полосу: лента шириной Center Width от Groove Depth под поверхностью шинки наружу,
+    # от Link Start до последнего стержня полосы; полоса = стержни + лента, белый металл — минус полоса
+    gx, _, gz = sep(node("GeometryNodeInputPosition", 600, -4300).outputs[0], 750, -4300)
+    ast = node("GeometryNodeAttributeStatistic", 1000, -4200, domain="POINT")
+    put(ast.inputs["Geometry"], cpts)
+    put(ast.inputs[2], m("ARCTAN2", gx, gz, 900, -4300))
+    a_end = ast.outputs["Max"]
+    def band_mesh(start, sweep, rad, x, y):
+        """Лента шириной Center Width на обоих плечах: дуга [start, start + sweep] и зеркальная."""
+        both = node("GeometryNodeJoinGeometry", x + 250, y)
+        neg = m("MULTIPLY", m("ADD", start, sweep, x - 150, y - 500), -1.0, x, y - 500)
+        for i, st_ in enumerate((start, neg)):
+            arc_ = node("GeometryNodeCurveArc", x + 100, y - 250 * i, mode="RADIUS")
+            put(arc_.inputs["Resolution"], 64)
+            put(arc_.inputs["Radius"], 1.0)
+            put(arc_.inputs["Start Angle"], st_)
+            put(arc_.inputs["Sweep Angle"], sweep)
+            put(both.inputs[0], arc_.outputs["Curve"])
+        cm_ = node("GeometryNodeCurveToMesh", x + 400, y)
+        put(cm_.inputs["Curve"], both.outputs[0])
+        put(cm_.inputs["Profile Curve"], prof.outputs[0])
+        put(cm_.inputs["Fill Caps"], True)
+        return on_ring(cm_.outputs[0], rad, lambda z: m("MULTIPLY", I("Center Width"), 0.5, x + 550, y - 300), x + 600, y)
+
+    def radial(r_in, r_out, x, y):
+        """Радиус вершины ленты: внутренняя сторона профиля — r_in, наружная — r_out (от Ri)."""
+        return m("ADD", ri, m("ADD", m("MULTIPLY", outer, m("SUBTRACT", r_out, r_in, x, y), x + 150, y), r_in, x + 300, y), x + 450, y)
+
+    # лента заходит на 0.4 шага за последний стержень полосы (под его низ), верх ленты — 0.3 над шинкой
+    ext = m("DIVIDE", m("MULTIPLY", I("Link Pitch"), 0.4, 950, -4500), m("ADD", ri, 1.0, 950, -4600), 1100, -4550)
+    span = m("MAXIMUM", m("SUBTRACT", a_end, I("Link Start"), 1100, -4400), 0.001, 1250, -4400)
+    # дно паза: не мельче Groove Depth и на 0.2 мм ниже потолка выборки — под полосой потолок выборки
+    # из полосы, без плёнки белого металла между ними
+    gin = m("MINIMUM", m("SUBTRACT", th, I("Groove Depth"), 1700, -4800), m("SUBTRACT", depth, 0.2, 1700, -4950), 1850, -4850)
+    band = band_mesh(I("Link Start"), m("ADD", span, ext, 1300, -4500), radial(gin, m("ADD", th, 0.3, 1900, -4700), 2000, -4700), 1500, -4200)
+    # щель в белых стержнях над шинкой по ширине полосы (между центрами крайних стержней полосы):
+    # белый стержень не выглядывает между стержнями полосы
+    slot = band_mesh(I("Link Start"), span, radial(m("SUBTRACT", th, 0.1, 1900, -5300), m("ADD", th, 3.0, 1900, -5400), 2000, -5300), 1500, -5200)
 
     links_on = I("Links")
     uni = node("GeometryNodeMeshBoolean", 3100, 300, operation="UNION", solver="MANIFOLD")
@@ -377,9 +436,52 @@ def build_group(name=GROUP_NAME):
     window = box(I("Window"), I("Window"), m("SUBTRACT", ri, 0.5, 1000, -500),
                  m("ADD", ztop, 1.0, 1000, -550), 1300, -500)
     cav_g = gate(cav, I("Cavity"), 2600, -1500)
+
+    # полоса: стержни склеить между собой, вычесть выборку
+    cu = node("GeometryNodeMeshBoolean", 3100, -3600, operation="UNION", solver="MANIFOLD")
+    put(cu.inputs["Mesh 2"], band)
+    put(cu.inputs["Mesh 2"], split(center, 2900, -3600))
+    cd = node("GeometryNodeMeshBoolean", 3300, -3600, operation="DIFFERENCE", solver="MANIFOLD")
+    put(cd.inputs["Mesh 1"], cu.outputs[0])
+    put(cd.inputs["Mesh 2"], cav_g)
+    gold = gate(cd.outputs[0], links_on, 3450, -3400)
+    # из белого вычитается полоса ДО выборки (она уходит на 0.2 мм ниже потолка выборки): иначе низ
+    # полосы и потолок выборки совпадают и в белом остаются обрывки-плёнки на потолке
+    gold_cut = gate(cu.outputs[0], links_on, 3450, -3300)
+    cmat = node("GeometryNodeSetMaterial", 3600, -3600)
+    put(cmat.inputs["Geometry"], gold)
+    put(cmat.inputs["Material"], I("Center Material"))
+
+    # боковины: плоскость y = ±H(z) (с изломом на высоте, где ширина доходит до Width Top) —
+    # катер-брусок за плоскостью срезает и шинку, и торцы стержней, и низ пирамиды
+    z_k = m("SUBTRACT", m("DIVIDE", m("SUBTRACT", I("Width Top"), I("Width Bottom"), 1700, 1700),
+                          m("MAXIMUM", m("MULTIPLY", tan_t, 2.0, 1700, 1600), 1e-6, 1850, 1600), 2000, 1700),
+            m("ADD", ri, I("Bottom Thickness"), 2000, 1600), 2150, 1700)
+    z_k = m("MINIMUM", m("MAXIMUM", z_k, -49.0, 2300, 1700), 49.0, 2450, 1700)
+
+    def side_cutter(sign, x, y):
+        c = node("GeometryNodeMeshCube", x, y)
+        put(c.inputs["Size"], (100.0, 2.0, 100.0))
+        put(c.inputs["Vertices Z"], 3)
+        cx_, cy_, cz_ = sep(node("GeometryNodeInputPosition", x, y - 200).outputs[0], x + 150, y - 200)
+        # средний слой — на высоту излома
+        nz = m("ADD", m("MULTIPLY", m("COMPARE", cz_, 0.0, x + 300, y - 300), m("SUBTRACT", z_k, cz_, x + 300, y - 400), x + 450, y - 300), cz_, x + 600, y - 300)
+        hw = half_width(nz, x + 300, y - 600)
+        # грань со стороны кольца (y = -1 у правого) -> sign * H(z); дальняя — sign * 30
+        near = m("LESS_THAN", m("MULTIPLY", cy_, sign, x + 300, y - 800), 0.0, x + 450, y - 800)
+        ny = m("MULTIPLY", m("ADD", m("MULTIPLY", near, m("SUBTRACT", hw, 30.0, x + 600, y - 700), x + 750, y - 750), 30.0, x + 900, y - 750), sign, x + 1050, y - 750)
+        return set_pos(c.outputs["Mesh"], xyz(cx_, ny, nz, x + 1200, y - 300), x + 1350, y)
+
+    pocket = box(I("Pocket Size"), I("Pocket Size"), m("SUBTRACT", ztop, I("Pocket Depth"), 1000, -200),
+                 m("ADD", ztop, 1.0, 1000, -250), 1300, -200)
+    window = box(I("Window"), I("Window"), m("SUBTRACT", ri, 0.5, 1000, -500),
+                 m("ADD", ztop, 1.0, 1000, -550), 1300, -500)
     cutters = [cav_g,
                gate(pocket, m("GREATER_THAN", m("MINIMUM", I("Pocket Size"), I("Pocket Depth"), 1450, -300), 0.0, 1550, -300), 1600, -200),
-               gate(window, m("GREATER_THAN", I("Window"), 0.0, 1550, -600), 1600, -500)]
+               gate(window, m("GREATER_THAN", I("Window"), 0.0, 1550, -600), 1600, -500),
+               side_cutter(1.0, 1700, 2600), side_cutter(-1.0, 1700, 3600),
+               gate(slot, links_on, 3000, -5200),
+               gold_cut]   # паз под полосу: полоса и белый металл не занимают один объём
     boo = node("GeometryNodeMeshBoolean", 3300, 0, operation="DIFFERENCE", solver="MANIFOLD")
     put(boo.inputs["Mesh 1"], uni.outputs[0])
     for c in reversed(cutters):
@@ -388,18 +490,8 @@ def build_group(name=GROUP_NAME):
     put(body.inputs["Geometry"], boo.outputs[0])
     put(body.inputs["Material"], I("Material"))
 
-    # полоса: стержни склеить между собой, вычесть выборку
-    cu = node("GeometryNodeMeshBoolean", 3100, -3600, operation="UNION", solver="MANIFOLD")
-    put(cu.inputs["Mesh 2"], split(center, 2900, -3600))
-    cd = node("GeometryNodeMeshBoolean", 3300, -3600, operation="DIFFERENCE", solver="MANIFOLD")
-    put(cd.inputs["Mesh 1"], cu.outputs[0])
-    put(cd.inputs["Mesh 2"], cav_g)
-    cmat = node("GeometryNodeSetMaterial", 3500, -3600)
-    put(cmat.inputs["Geometry"], cd.outputs[0])
-    put(cmat.inputs["Material"], I("Center Material"))
-
     out = node("GeometryNodeJoinGeometry", 3800, 0)
-    put(out.inputs[0], gate(cmat.outputs[0], links_on, 3650, -3600))
+    put(out.inputs[0], cmat.outputs[0])
     put(out.inputs[0], body.outputs[0])
     clean = node("GeometryNodeRemoveAttribute", 3950, 0)
     put(clean.inputs["Geometry"], out.outputs[0])
