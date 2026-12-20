@@ -428,8 +428,15 @@ def build_group(name=GROUP_NAME):
         """Радиус вершины ленты: внутренняя сторона профиля — r_in, наружная — r_out (от Ri)."""
         return m("ADD", ri, m("ADD", m("MULTIPLY", outer, m("SUBTRACT", r_out, r_in, x, y), x + 150, y), r_in, x + 300, y), x + 450, y)
 
-    # лента заходит на 0.4 шага за последний стержень полосы (под его низ), верх ленты — 0.3 над шинкой
-    ext = m("DIVIDE", m("MULTIPLY", I("Link Pitch"), 0.4, 950, -4500), m("ADD", ri, 1.0, 950, -4600), 1100, -4550)
+    # концы полосы: нижняя лента и язык доходят до крайних точек первого и последнего стержня —
+    # торец полосы = дуга стержня + радиальный срез. Угол = Rod Radius / радиус центра стержня:
+    # первый стержень самый дальний от оси (Max), последний — самый близкий (Min)
+    ars = node("GeometryNodeAttributeStatistic", 1000, -4700, domain="POINT")
+    put(ars.inputs["Geometry"], cpts)
+    put(ars.inputs[2], m("SQRT", m("ADD", m("MULTIPLY", gx, gx, 700, -4700), m("MULTIPLY", gz, gz, 700, -4800), 850, -4750), None, 900, -4750))
+    ext_s = m("DIVIDE", I("Rod Radius"), m("MAXIMUM", ars.outputs["Max"], 1.0, 1100, -4650), 1200, -4650)
+    ext_e = m("DIVIDE", I("Rod Radius"), m("MAXIMUM", ars.outputs["Min"], 1.0, 1100, -4750), 1200, -4750)
+    ext2 = m("ADD", ext_s, ext_e, 1300, -4700)
     span = m("MAXIMUM", m("SUBTRACT", a_end, I("Link Start"), 1100, -4400), 0.001, 1250, -4400)
     # паз ступенькой: полоса лежит на полке на глубине Groove Depth под поверхностью шинки (ширина
     # Center Width), сквозь до выборки идёт только язык уже на Ledge Width с каждой стороны
@@ -443,21 +450,22 @@ def build_group(name=GROUP_NAME):
     w_band = m("SUBTRACT", I("Center Width"), 0.02, 1300, -4300)
     # две части ленты — отдельными операндами (перекрытия внутри одного операнда Manifold не склеивает)
     band = []
-    band.append(band_mesh(I("Link Start"), m("ADD", span, ext, 1300, -4500),
+    band.append(band_mesh(m("SUBTRACT", I("Link Start"), ext_s, 1250, -4400), m("ADD", span, ext2, 1300, -4500),
                                   radial(m("SUBTRACT", seat_r, 0.1, 1850, -4750), m("ADD", th, 0.02, 1900, -4700), 2000, -4700),
                                   1500, -4200, width=w_band, tilt=True))
-    # верхняя часть ленты (заполняет низины между стержнями) чуть короче: торцы не совпадают
+    # верхняя часть ленты (заполняет низины между стержнями) — между центрами крайних стержней
     b_in = m("DIVIDE", 0.03, m("ADD", ri, 1.0, 950, -4900), 1100, -4900)
     band.append(band_mesh(m("ADD", I("Link Start"), b_in, 1250, -4850),
-                                  m("SUBTRACT", m("ADD", span, ext, 1300, -4950), m("MULTIPLY", b_in, 2.0, 1250, -5000), 1400, -4950),
+                                  m("MAXIMUM", m("SUBTRACT", span, m("MULTIPLY", b_in, 2.0, 1250, -5000), 1400, -4950), 0.001, 1450, -4950),
                                   radial(m("SUBTRACT", th, 0.1, 1850, -5050), m("ADD", th, 0.3, 1900, -5050), 2000, -5050),
                                   1500, -4900, width=w_band))
     # ширина полки (на глубине Groove Depth) с учётом наклона — от неё считается язык
     seat_w = m("SUBTRACT", I("Center Width"), m("MULTIPLY", m("MULTIPLY", I("Groove Depth"), tan_g, 1150, -6200), 2.0, 1300, -6200), 1450, -6200)
     tongue_w = m("SUBTRACT", seat_w, m("MULTIPLY", I("Ledge Width"), 2.0, 1300, -6100), 1450, -6100)
-    # язык короче ленты на 0.15 мм с обоих концов: торцы не совпадают с торцом ленты
-    t_in = m("DIVIDE", 0.15, m("ADD", ri, 1.0, 950, -6000), 1100, -6000)
-    tongue = band_mesh(m("ADD", I("Link Start"), t_in, 1250, -5950), m("MAXIMUM", m("SUBTRACT", span, m("MULTIPLY", t_in, 2.0, 1100, -6050), 1250, -6050), 0.001, 1350, -6050), radial(m("SUBTRACT", depth, 0.2, 1700, -6200), m("ADD", seat_r, 0.05, 1700, -6300), 2000, -6200),
+    # язык короче нижней ленты на 0.03 мм с обоих концов: торцы не совпадают с торцом ленты
+    t_d = m("DIVIDE", 0.03, m("ADD", ri, 1.0, 950, -6000), 1100, -6000)
+    tongue = band_mesh(m("SUBTRACT", I("Link Start"), m("SUBTRACT", ext_s, t_d, 1150, -5950), 1250, -5950),
+                       m("SUBTRACT", m("ADD", span, ext2, 1150, -6050), m("MULTIPLY", t_d, 2.0, 1150, -6100), 1250, -6050), radial(m("SUBTRACT", depth, 0.2, 1700, -6200), m("ADD", seat_r, 0.05, 1700, -6300), 2000, -6200),
                        1500, -6000, width=tongue_w)
     tongue = gate(tongue, m("GREATER_THAN", tongue_w, 0.05, 1600, -6400), 2400, -6000)
     # оболочка полосы: всё, что выше полки — стержни полосы не уходят ниже полки; язык добавляется
