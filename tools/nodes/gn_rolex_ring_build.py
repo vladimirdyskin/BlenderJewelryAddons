@@ -90,6 +90,7 @@ SOCKETS = [
         ("Ledge Width", "NodeSocketFloat", 0.4, 0.0, 10.0, "DISTANCE"),
         ("Ledge Floor", "NodeSocketFloat", 0.5, 0.0, 10.0, "DISTANCE"),
         ("Groove Wall Angle", "NodeSocketFloat", 0.0, math.radians(-60), math.radians(60), "ANGLE"),
+        ("Tongue", "NodeSocketBool", False, None, None, None),
     ]),
     ("Materials", [
         ("Material", "NodeSocketMaterial", None, None, None, None),
@@ -467,7 +468,8 @@ def build_group(name=GROUP_NAME):
     tongue = band_mesh(m("ADD", I("Link Start"), t_d, 1250, -5950),
                        m("MAXIMUM", m("SUBTRACT", m("ADD", span, ext_e, 1150, -6050), m("MULTIPLY", t_d, 2.0, 1150, -6100), 1250, -6050), 0.001, 1350, -6050), radial(m("SUBTRACT", depth, 0.2, 1700, -6200), m("ADD", seat_r, 0.05, 1700, -6300), 2000, -6200),
                        1500, -6000, width=tongue_w)
-    tongue = gate(tongue, m("GREATER_THAN", tongue_w, 0.05, 1600, -6400), 2400, -6000)
+    # Tongue выкл. (по умолчанию) — простой прямоугольный паз глубиной Groove Depth, без языка
+    tongue = gate(tongue, m("MULTIPLY", m("GREATER_THAN", tongue_w, 0.05, 1600, -6400), I("Tongue"), 1750, -6400), 2400, -6000)
     # оболочка полосы: всё, что выше полки — стержни полосы не уходят ниже полки; язык добавляется
     # ПОСЛЕ пересечения (если язык и в оболочке, и в полосе, его стенки совпадают → обрывки)
     env_ext = m("DIVIDE", m("ADD", I("Rod Radius"), 0.3, 950, -6700), m("ADD", ri, 1.0, 950, -6800), 1100, -6750)
