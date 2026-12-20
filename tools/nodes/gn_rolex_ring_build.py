@@ -89,6 +89,7 @@ SOCKETS = [
         ("Groove Depth", "NodeSocketFloat", 0.3, 0.0, 10.0, "DISTANCE"),
         ("Ledge Width", "NodeSocketFloat", 0.4, 0.0, 10.0, "DISTANCE"),
         ("Ledge Floor", "NodeSocketFloat", 0.5, 0.0, 10.0, "DISTANCE"),
+        ("Groove Wall Angle", "NodeSocketFloat", 0.0, math.radians(-60), math.radians(60), "ANGLE"),
     ]),
     ("Materials", [
         ("Material", "NodeSocketMaterial", None, None, None, None),
@@ -195,6 +196,7 @@ def build_group(name=GROUP_NAME):
 
     ri = m("MULTIPLY", I("Inner Diameter"), 0.5, -2800, 600)
     tan_t = m("TANGENT", I("Taper"), None, -2800, 500)
+    tan_g = m("TANGENT", I("Groove Wall Angle"), None, -2800, 400)
 
     # --- общие поля: исходная точка (кривая радиуса 1 в XY) -> theta, r, сторона профиля, T
     px, py, pz = sep(node("GeometryNodeInputPosition", -2800, 1200).outputs[0], -2650, 1200)
@@ -397,10 +399,16 @@ def build_group(name=GROUP_NAME):
     put(ast.inputs["Geometry"], cpts)
     put(ast.inputs[2], m("ARCTAN2", gx, gz, 900, -4300))
     a_end = ast.outputs["Max"]
-    def band_mesh(start, sweep, rad, x, y, width=None):
+    def band_mesh(start, sweep, rad, x, y, width=None, tilt=False):
         """Лента шириной width (по умолчанию Center Width) на обоих плечах: дуга [start, start + sweep]
-        и зеркальная."""
+        и зеркальная. tilt: стенки наклонены на Groove Wall Angle, width — ширина на поверхности шинки
+        (+ угол — паз шире кверху, − — «ласточкин хвост», шире на дне)."""
         width = I("Center Width") if width is None else width
+        if tilt:
+            hw_t = m("MAXIMUM", m("ADD", m("MULTIPLY", width, 0.5, x + 300, y - 650),
+                                  m("MULTIPLY", m("SUBTRACT", rad, m("ADD", ri, th, x + 150, y - 750), x + 300, y - 750),
+                                    tan_g, x + 450, y - 750), x + 600, y - 650), 0.02, x + 750, y - 650)
+            width = m("MULTIPLY", hw_t, 2.0, x + 900, y - 650)
         both = node("GeometryNodeJoinGeometry", x + 250, y)
         neg = m("MULTIPLY", m("ADD", start, sweep, x - 150, y - 500), -1.0, x, y - 500)
         for i, st_ in enumerate((start, neg)):
@@ -428,10 +436,25 @@ def build_group(name=GROUP_NAME):
     # торцы стержней полосы лежат на y = ±Center Width/2: лента уже на 0.02, оболочка шире на 0.1,
     # чтобы их боковые грани не совпадали (совпадение даёт обрывки нулевого объёма); низ ленты на 0.1
     # глубже полки — полку задаёт только оболочка
+    # Groove Wall Angle: стенки паза от полки до поверхности наклонены, Center Width — ширина на
+    # поверхности (видимая полоса не меняется); над поверхностью всё вертикально. Поэтому лента,
+    # оболочка и щель — по две части: наклонная (полка → поверхность + 0.02) и вертикальная (выше)
     seat_r = m("SUBTRACT", th, I("Groove Depth"), 1700, -4800)
-    band = band_mesh(I("Link Start"), m("ADD", span, ext, 1300, -4500), radial(m("SUBTRACT", seat_r, 0.1, 1850, -4750), m("ADD", th, 0.3, 1900, -4700), 2000, -4700), 1500, -4200,
-                     width=m("SUBTRACT", I("Center Width"), 0.02, 1300, -4300))
-    tongue_w = m("SUBTRACT", I("Center Width"), m("MULTIPLY", I("Ledge Width"), 2.0, 1300, -6100), 1450, -6100)
+    w_band = m("SUBTRACT", I("Center Width"), 0.02, 1300, -4300)
+    # две части ленты — отдельными операндами (перекрытия внутри одного операнда Manifold не склеивает)
+    band = []
+    band.append(band_mesh(I("Link Start"), m("ADD", span, ext, 1300, -4500),
+                                  radial(m("SUBTRACT", seat_r, 0.1, 1850, -4750), m("ADD", th, 0.02, 1900, -4700), 2000, -4700),
+                                  1500, -4200, width=w_band, tilt=True))
+    # верхняя часть ленты (заполняет низины между стержнями) чуть короче: торцы не совпадают
+    b_in = m("DIVIDE", 0.03, m("ADD", ri, 1.0, 950, -4900), 1100, -4900)
+    band.append(band_mesh(m("ADD", I("Link Start"), b_in, 1250, -4850),
+                                  m("SUBTRACT", m("ADD", span, ext, 1300, -4950), m("MULTIPLY", b_in, 2.0, 1250, -5000), 1400, -4950),
+                                  radial(m("SUBTRACT", th, 0.1, 1850, -5050), m("ADD", th, 0.3, 1900, -5050), 2000, -5050),
+                                  1500, -4900, width=w_band))
+    # ширина полки (на глубине Groove Depth) с учётом наклона — от неё считается язык
+    seat_w = m("SUBTRACT", I("Center Width"), m("MULTIPLY", m("MULTIPLY", I("Groove Depth"), tan_g, 1150, -6200), 2.0, 1300, -6200), 1450, -6200)
+    tongue_w = m("SUBTRACT", seat_w, m("MULTIPLY", I("Ledge Width"), 2.0, 1300, -6100), 1450, -6100)
     # язык короче ленты на 0.15 мм с обоих концов: торцы не совпадают с торцом ленты
     t_in = m("DIVIDE", 0.15, m("ADD", ri, 1.0, 950, -6000), 1100, -6000)
     tongue = band_mesh(m("ADD", I("Link Start"), t_in, 1250, -5950), m("MAXIMUM", m("SUBTRACT", span, m("MULTIPLY", t_in, 2.0, 1100, -6050), 1250, -6050), 0.001, 1350, -6050), radial(m("SUBTRACT", depth, 0.2, 1700, -6200), m("ADD", seat_r, 0.05, 1700, -6300), 2000, -6200),
@@ -440,12 +463,31 @@ def build_group(name=GROUP_NAME):
     # оболочка полосы: всё, что выше полки — стержни полосы не уходят ниже полки; язык добавляется
     # ПОСЛЕ пересечения (если язык и в оболочке, и в полосе, его стенки совпадают → обрывки)
     env_ext = m("DIVIDE", m("ADD", I("Rod Radius"), 0.3, 950, -6700), m("ADD", ri, 1.0, 950, -6800), 1100, -6750)
-    env_top = band_mesh(m("SUBTRACT", I("Link Start"), env_ext, 1200, -6700), m("ADD", span, m("MULTIPLY", env_ext, 2.0, 1200, -6900), 1300, -6800),
-                        radial(seat_r, m("ADD", th, 3.0, 1900, -6900), 2000, -6900), 1500, -6700,
-                        width=m("ADD", I("Center Width"), 0.1, 1300, -7000))
+    w_env = m("ADD", I("Center Width"), 0.1, 1300, -7000)
+    env_top = node("GeometryNodeMeshBoolean", 2700, -6800, operation="UNION", solver="MANIFOLD")
+    put(env_top.inputs["Mesh 2"], band_mesh(m("SUBTRACT", I("Link Start"), env_ext, 1200, -6700),
+                                            m("ADD", span, m("MULTIPLY", env_ext, 2.0, 1200, -6900), 1300, -6800),
+                                            radial(seat_r, m("ADD", th, 0.02, 1900, -6900), 2000, -6900), 1500, -6700,
+                                            width=w_env, tilt=True))
+    # вертикальная часть оболочки длиннее наклонной: торцы не совпадают
+    env_ext2 = m("ADD", env_ext, m("DIVIDE", 0.05, m("ADD", ri, 1.0, 950, -7200), 1100, -7200), 1250, -7200)
+    put(env_top.inputs["Mesh 2"], band_mesh(m("SUBTRACT", I("Link Start"), env_ext2, 1200, -7300),
+                                            m("ADD", span, m("MULTIPLY", env_ext2, 2.0, 1200, -7400), 1300, -7350),
+                                            radial(th, m("ADD", th, 3.0, 1900, -7400), 2000, -7400), 1500, -7300,
+                                            width=w_env))
+    env_top = env_top.outputs[0]
     # щель в белых стержнях над шинкой по ширине полосы (между центрами крайних стержней полосы):
     # белый стержень не выглядывает между стержнями полосы
-    slot = band_mesh(I("Link Start"), span, radial(m("SUBTRACT", th, 0.1, 1900, -5300), m("ADD", th, 3.0, 1900, -5400), 2000, -5300), 1500, -5200)
+    # ниже поверхности щель наклонная (как стенка паза), выше — вертикальная шириной Center Width
+    # щель уже полосы на 0.06: её стенки не совпадают с торцами стержней полосы (их вычитает gold_cut)
+    w_slot = m("SUBTRACT", I("Center Width"), 0.06, 1300, -5450)
+    slot = []
+    slot.append(band_mesh(I("Link Start"), span, radial(m("SUBTRACT", th, 0.1, 1900, -5300), m("ADD", th, 0.02, 1900, -5400), 2000, -5300),
+                                  1500, -5200, width=w_slot, tilt=True))
+    s_in = m("DIVIDE", 0.03, m("ADD", ri, 1.0, 950, -5600), 1100, -5600)
+    slot.append(band_mesh(m("ADD", I("Link Start"), s_in, 1250, -5550),
+                                  m("SUBTRACT", span, m("MULTIPLY", s_in, 2.0, 1250, -5650), 1400, -5600),
+                                  radial(th, m("ADD", th, 3.0, 1900, -5700), 2000, -5700), 1500, -5600, width=w_slot))
 
     links_on = I("Links")
     uni = node("GeometryNodeMeshBoolean", 3100, 300, operation="UNION", solver="MANIFOLD")
@@ -462,7 +504,8 @@ def build_group(name=GROUP_NAME):
 
     # полоса: стержни склеить между собой, вычесть выборку
     cu0 = node("GeometryNodeMeshBoolean", 3000, -3600, operation="UNION", solver="MANIFOLD")
-    put(cu0.inputs["Mesh 2"], band)
+    for b_ in band:
+        put(cu0.inputs["Mesh 2"], b_)
     put(cu0.inputs["Mesh 2"], split(center, 2900, -3600))
     cu_i = node("GeometryNodeMeshBoolean", 3100, -3700, operation="INTERSECT", solver="MANIFOLD")
     put(cu_i.inputs["Mesh 2"], env_top)
@@ -509,7 +552,7 @@ def build_group(name=GROUP_NAME):
                gate(pocket, m("GREATER_THAN", m("MINIMUM", I("Pocket Size"), I("Pocket Depth"), 1450, -300), 0.0, 1550, -300), 1600, -200),
                gate(window, m("GREATER_THAN", I("Window"), 0.0, 1550, -600), 1600, -500),
                side_cutter(1.0, 1700, 2600), side_cutter(-1.0, 1700, 3600),
-               gate(slot, links_on, 3000, -5200),
+               gate(slot[0], links_on, 3000, -5200), gate(slot[1], links_on, 3000, -5350),
                gold_cut]   # паз под полосу: полоса и белый металл не занимают один объём
     boo = node("GeometryNodeMeshBoolean", 3300, 0, operation="DIFFERENCE", solver="MANIFOLD")
     put(boo.inputs["Mesh 1"], uni.outputs[0])
