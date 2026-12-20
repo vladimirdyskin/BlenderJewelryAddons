@@ -18,6 +18,11 @@ My_Rolex_Ring — мужское кольцо «Rolex»: сужающаяся ш
 Выборка — канал на внутренней стороне шинки, дуга |theta| <= Cavity Angle:
     глубина от пальца min(Cavity Depth, T - Cavity Wall), бортики Side Wall: половина ширины H(z) - Side Wall.
 
+Шатон — усечённая пирамида: основание = площадка (Bounding Box вершин шинки на z = Ri + Top Flat),
+верх — квадрат Head Top на высоте Head Height над площадкой; Convex Hull, объединяется с шинкой
+Mesh Boolean Union (Manifold). Сверху гнездо Pocket Size × Pocket Depth под пластину с камнем,
+насквозь до выборки — окно Window. Выборка, гнездо и окно вычитаются одним Mesh Boolean.
+
 Скрипт идемпотентен: группа пересобирается на месте, сокеты только добавляются.
 """
 
@@ -33,6 +38,11 @@ SOCKETS = [
     ("Bottom Thickness", "NodeSocketFloat", 0.94, 0.1, 20.0, "DISTANCE"),
     ("Top Thickness", "NodeSocketFloat", 4.1, 0.1, 30.0, "DISTANCE"),
     ("Top Flat", "NodeSocketFloat", 1.8, 0.05, 20.0, "DISTANCE"),
+    ("Head Height", "NodeSocketFloat", 1.5, 0.0, 20.0, "DISTANCE"),
+    ("Head Top", "NodeSocketFloat", 8.88, 0.1, 50.0, "DISTANCE"),
+    ("Pocket Size", "NodeSocketFloat", 8.14, 0.0, 50.0, "DISTANCE"),
+    ("Pocket Depth", "NodeSocketFloat", 1.65, 0.0, 20.0, "DISTANCE"),
+    ("Window", "NodeSocketFloat", 5.52, 0.0, 50.0, "DISTANCE"),
     ("Width Bottom", "NodeSocketFloat", 5.68, 0.1, 50.0, "DISTANCE"),
     ("Width Top", "NodeSocketFloat", 12.76, 0.1, 50.0, "DISTANCE"),
     ("Taper", "NodeSocketFloat", math.radians(9.5), 0.0, math.radians(80), "ANGLE"),
@@ -201,14 +211,99 @@ def build_group(name=GROUP_NAME):
     put(c2m2.inputs["Fill Caps"], True)
     cav = ring_positions(c2m2.outputs[0], -1400, -1500, cavity=True)
 
-    boo = node("GeometryNodeMeshBoolean", 1600, 0, operation="DIFFERENCE", solver="MANIFOLD")
-    put(boo.inputs["Mesh 1"], shank)
-    put(boo.inputs["Mesh 2"], cav)
-    sw = node("GeometryNodeSwitch", 1900, 0, input_type="GEOMETRY")
-    put(sw.inputs["Switch"], I("Cavity"))
-    put(sw.inputs["False"], shank)
-    put(sw.inputs["True"], boo.outputs[0])
-    put(go.inputs[0], sw.outputs[0])
+    # --- шатон: усечённая пирамида на площадке (Convex Hull трёх прямоугольников)
+    zf = m("ADD", ri, I("Top Flat"), 200, 900)
+    flat_sel = node("GeometryNodeSeparateGeometry", 200, 700, domain="POINT")
+    put(flat_sel.inputs["Geometry"], shank)
+    pz = node("ShaderNodeSeparateXYZ", 0, 600)
+    put(pz.inputs[0], node("GeometryNodeInputPosition", -150, 600).outputs[0])
+    put(flat_sel.inputs["Selection"], m("GREATER_THAN", pz.outputs[2], m("SUBTRACT", zf, 0.001, 0, 750), 100, 600))
+    bb = node("GeometryNodeBoundBox", 400, 700)
+    put(bb.inputs["Geometry"], flat_sel.outputs[0])
+    vsub = node("ShaderNodeVectorMath", 600, 750, operation="SUBTRACT")
+    put(vsub.inputs[0], bb.outputs["Max"])
+    put(vsub.inputs[1], bb.outputs["Min"])
+    vmid = node("ShaderNodeVectorMath", 600, 600, operation="MULTIPLY_ADD")
+    put(vmid.inputs[0], vsub.outputs[0])
+    put(vmid.inputs[1], (0.5, 0.5, 0.5))
+    put(vmid.inputs[2], bb.outputs["Min"])
+    fsize = node("ShaderNodeSeparateXYZ", 800, 750)
+    put(fsize.inputs[0], vsub.outputs[0])
+    fmid = node("ShaderNodeSeparateXYZ", 800, 600)
+    put(fmid.inputs[0], vmid.outputs[0])
+
+    def rect(sx, sy, cx, cy, cz, x, y):
+        """Плоский прямоугольник (Cube высотой 0) — только вершины для Convex Hull."""
+        cube = node("GeometryNodeMeshCube", x, y)
+        sz = node("ShaderNodeCombineXYZ", x - 150, y)
+        put(sz.inputs[0], sx)
+        put(sz.inputs[1], sy)
+        put(sz.inputs[2], 0.0)
+        put(cube.inputs["Size"], sz.outputs[0])
+        put(cube.inputs["Vertices X"], 2)
+        put(cube.inputs["Vertices Y"], 2)
+        put(cube.inputs["Vertices Z"], 2)
+        tr = node("GeometryNodeTransform", x + 150, y)
+        c = node("ShaderNodeCombineXYZ", x, y - 150)
+        put(c.inputs[0], cx)
+        put(c.inputs[1], cy)
+        put(c.inputs[2], cz)
+        put(tr.inputs["Geometry"], cube.outputs[0])
+        put(tr.inputs["Translation"], c.outputs[0])
+        return tr.outputs[0]
+
+    fx, fy = fsize.outputs[0], fsize.outputs[1]
+    cx, cy = fmid.outputs[0], fmid.outputs[1]
+    ztop = m("ADD", zf, I("Head Height"), 1000, 900)
+    top = rect(I("Head Top"), I("Head Top"), cx, cy, ztop, 1200, 1100)
+    base = rect(fx, fy, cx, cy, zf, 1200, 800)
+    # нижний прямоугольник чуть уже и ниже площадки — перекрытие с шинкой для Boolean
+    low = rect(m("SUBTRACT", fx, 0.2, 1000, 500), m("SUBTRACT", fy, 0.2, 1000, 450), cx, cy,
+               m("SUBTRACT", zf, 0.3, 1000, 400), 1200, 500)
+    jn = node("GeometryNodeJoinGeometry", 1500, 900)
+    for g in (low, base, top):
+        put(jn.inputs[0], g)
+    hull = node("GeometryNodeConvexHull", 1650, 900)
+    put(hull.inputs[0], jn.outputs[0])
+    uni = node("GeometryNodeMeshBoolean", 1850, 300, operation="UNION", solver="MANIFOLD")
+    put(uni.inputs["Mesh 2"], hull.outputs[0])
+    put(uni.inputs["Mesh 2"], shank)
+
+    # --- катеры: выборка, гнездо площадки, окно под камень
+    def box(sx, sy, z0, z1, x, y):
+        c = node("GeometryNodeMeshCube", x, y)
+        sz = node("ShaderNodeCombineXYZ", x - 150, y)
+        put(sz.inputs[0], sx)
+        put(sz.inputs[1], sy)
+        put(sz.inputs[2], m("SUBTRACT", z1, z0, x - 300, y - 100))
+        put(c.inputs["Size"], sz.outputs[0])
+        tr = node("GeometryNodeTransform", x + 150, y)
+        cc = node("ShaderNodeCombineXYZ", x, y - 150)
+        put(cc.inputs[0], cx)
+        put(cc.inputs[1], cy)
+        put(cc.inputs[2], m("MULTIPLY", m("ADD", z0, z1, x - 300, y - 250), 0.5, x - 150, y - 250))
+        put(tr.inputs["Geometry"], c.outputs[0])
+        put(tr.inputs["Translation"], cc.outputs[0])
+        return tr.outputs[0]
+
+    def gate(geo, cond, x, y):
+        sw = node("GeometryNodeSwitch", x, y, input_type="GEOMETRY")
+        put(sw.inputs["Switch"], cond)
+        put(sw.inputs["True"], geo)
+        return sw.outputs[0]
+
+    pocket = box(I("Pocket Size"), I("Pocket Size"), m("SUBTRACT", ztop, I("Pocket Depth"), 1000, -200),
+                 m("ADD", ztop, 1.0, 1000, -250), 1300, -200)
+    window = box(I("Window"), I("Window"), m("SUBTRACT", ri, 0.5, 1000, -500),
+                 m("ADD", ztop, 1.0, 1000, -550), 1300, -500)
+    cutters = [gate(cav, I("Cavity"), 1600, -900),
+               gate(pocket, m("GREATER_THAN", m("MINIMUM", I("Pocket Size"), I("Pocket Depth"), 1450, -300), 0.0, 1550, -300), 1600, -200),
+               gate(window, m("GREATER_THAN", I("Window"), 0.0, 1550, -600), 1600, -500)]
+    boo = node("GeometryNodeMeshBoolean", 2100, 0, operation="DIFFERENCE", solver="MANIFOLD")
+    put(boo.inputs["Mesh 1"], uni.outputs[0])
+    for c in reversed(cutters):
+        put(boo.inputs["Mesh 2"], c)
+    put(go.inputs[0], boo.outputs[0])
     return ng
 
 
