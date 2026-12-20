@@ -58,6 +58,7 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 | Паве рядами | Pave Rows | `gn_pave_rows_build.py` |
 | Металл | My_Metal_Bool (Manifold-булеан металла, камень остаётся инстансом), Solidify XY (толщина только в XY) | `gn_metal_bool_build.py`, `gn_solidify_xy_build.py` |
 | Кольца | My_Facet_Ring (+ My_Facet_Faces — грани-носители на фасетах под камни), My_Cube_Ring | `gn_facet_ring_build.py`, `gn_cube_ring_build.py` |
+| Прорезной узор | My_Openwork (ромбическая решётка сквозь пластину, сплошная рамка по контуру; на ленте кольца — перед Curve) | `gn_openwork_build.py` |
 | Орнамент и формы | Scroll Ornament, Wire Tube, My_Magen_David, My Array Flip | `gn_scroll_ornament_build.py`, `gn_wire_tube_build.py`, `gn_magen_david_build.py`, `gn_array_flip_build.py` |
 | Инстансы на гранях | My Instance Face (зеркало), Circular Instance Array, Face Rotation по UV | `gn_instance_face_mirror_patch.py`, `gn_circular_step_rotation_patch.py`, `gn_face_rotation_uv_patch.py` |
 | Части меша | Island Pick (одна несвязанная часть — остров — другого объекта, с его модификаторами; исходник не трогается) | `gn_island_pick_build.py` |

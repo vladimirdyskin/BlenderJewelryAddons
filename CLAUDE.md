@@ -221,6 +221,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   в коллекции `Metal`; вход `Cutter` модификатора — катер по матрице каждого камня, вычитается
   после union. Manifold по островам: кольцо из 260 частей за ~0.3 с (Exact — 13.6 с).
   STL пока вручную: выделить `Metal` → File → Export → STL.
+- `tools/nodes/gn_openwork_build.py` — группа `My_Openwork` (`setup(ob, before="Curve")`): прорезной узор из ромбов
+  сквозь пластину по Z, по контуру — сплошная рамка `Frame Width`, ромбы у рамки обрезаются. Работает в плоском
+  пространстве: на ленте кольца (Mirror → Subsurf → Curve) модификатор ставится перед Curve, стенки дыр выходят
+  радиальными. Решётка `Cell Length` × `Cell Width`, перемычка `Bar Width`, фаза `Offset X/Y` (0 — перекрестье
+  в центре габарита). Рамка: контур верхних граней (normal.z > 0.5) → кривая, сдвиг внутрь по перпендикуляру
+  (сторона — Raycast) → Fill Curve → призма; ромбы ∩ призма, острова меньше `Min Hole Area` выбрасываются,
+  потом Difference. `new()` ставит модификатор перед закреплённым Smooth by Angle — индекс брать по имени.
 - `tools/nodes/gn_solidify_xy_build.py` — группа `Solidify XY`: толщина строго в плоскости XY
   (Z не меняется), Thickness = реальная толщина по нормали.
 - `tools/nodes/gn_magen_david_build.py` — группа `My_Magen_David`: плоский Маген Давид в XY (луч по +Y),
