@@ -268,6 +268,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   убираются. Нужен, когда мастер в библиотеке новее сборщика в репозитории (доработан на другом Mac и не
   запушен): библиотека приходит через iCloud сама, сборщики — только через git. Из отстающего репозитория
   `publish()` не запускать — затрёт мастер.
+- `jewel_tools/proto_collection.py` — объекты без коллекции, на которые ссылаются модификаторы сцены (SampleGem,
+  SampleCast → SampleCastBool, пришедшие с ассетом группы), сами кладутся в скрытую коллекцию `Proto`
+  (есть — берётся она). Обход при загрузке файла и когда в файле появляются новые объекты без коллекции.
 - `local/old/gn_instance_face_build.py` — графы «Instance Face» / «My Instance Face» (в аддоне — кнопка Rebuild Instance Face).
 
 # Открытая задача: Gems List on Curve
