@@ -110,6 +110,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `evaluated_geometry()` держать в переменной, пока читаешь `instances_pointcloud()`
   (иначе ReferenceError). Python-обёртки коллекций `bpy.data.*` новые при каждом обращении —
   сравнивать их через `id()` нельзя.
+- **`session_uid` у вычисленной копии (evaluated ID) всегда 0** — ключом кэша брать `ob.original.session_uid`.
+  Объекты в `instance_references()` — вычисленные. Камни My_Stone внутри коллекции у `My Instance Face` лежат
+  на 3–4 уровня ниже: атрибут `gem_r` искать рекурсивно (`jewel_tools/jc_gem_instances.py`).
 - **Remove Attribute и Merge by Distance после Instance on Points** заходят во вложенную геометрию
   и превращают ссылку на объект (Object Info As Instance) в копию его меша: в depsgraph
   `instance_object` становится сам инстансер, и JewelCraft (Gem Map, Design Report —
