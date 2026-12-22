@@ -187,11 +187,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     объекте (вход `Stones` — кривая с камнями, перенос как в `My_Gem_Cutters`; `Show Stones`
     тогда пропускает только свою геометрию): крапана в зазорах (соседи — по `Max Gap`),
     `Prong at Start/End`. `Scale by Stone`: размеры и отступы заданы для
-    камня 1 и умножаются на `gem_size` (в зазоре — среднее двух камней). `Along Offset` ≠ 0:
-    крапан зазора делится на два, по 4 на камень; размер — по своему камню, отступ вбок —
+    камня 1 и умножаются на `gem_size` (в зазоре — среднее двух камней). `Inner/Outer Along Offset`
+    (у каждой стороны свой) ≠ 0: крапан зазора на этой стороне делится на два, по одному на камень; размер — по своему камню, отступ вбок —
     по среднему двух (крапана зазора в одну линию). Оси крапана зеркальны относительно камня:
     +Y — от линии ряда наружу (по стороне Inner/Outer), +X — вдоль ряда от своего камня;
     где поворотом не выходит — Scale Y = −1 (несимметричный крапан отражается).
+  - `tools/nodes/gn_gem_casts_build.py` — `My_Gem_Casts` (`setup(stones, cast)`): каст из старой
+    `My_Gems_On_Curve` отдельным модификатором, как `My_Prongs`: объект `Cast` (SampleCast) на каждый
+    камень с его матрицей, `Scale Z` и `Z Offset` в единицах камня; с кастов `gem_*` убираются.
   - `tools/nodes/gn_gem_cutters_build.py` — `My_Gem_Cutters` на отдельном объекте без меша
     (`setup(stones, gap_cutter, stone_cutter)`): камни берёт с объекта `Stones` через Object Info.
     `Gap Cutter` — в середине зазора (+ `Cutters at Ends`), `Stone Cutter` — с матрицей камня
@@ -216,6 +219,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     build-скриптов в фоновом Blender на самом `MyAssets.blend`: группа пересобирается на месте,
     пометка ассета и каталог сохраняются. У групп, помеченных из Python, пустой
     `catalog_simple_name` (read-only) — каталог задаёт UUID, это не ошибка.
+- `tools/nodes/gn_engraving_build.py` — группа `My_Engraving`: V-канавки по кривым (`setup(ob, curves, before=...)`).
+  Модификатор на самой поверхности перед Boolean с посадками: отдельный резак, читающий поверхность, дал бы цикл.
+  Кривые проецируются (Project Down — лучом вниз по Z, иначе ближайшая точка), `Width`/`Depth` × Radius точки,
+  сход на нет `Taper Start/End`, мм. Панель Auto — стебли от камней коллекции `Stones` к `Center` (чужие камни
+  не обходит). Грани канавок — атрибут `engraved` (FACE). У кривых без атрибута radius узел Radius даёт не 1 —
+  ставить Set Curve Radius. `Auto Smooth` / `Smooth Angle` — сглаживание внутри группы, край канавки острый при
+  любом угле, рельеф не дробится. Модификатор Boolean ниже по стеку часть острых рёбер теряет (замер: 1618 из 15956
+  рёбер края), а обычный Smooth by Angle 30° после него делает острыми и рёбра рельефа.
+  Мастер-версия — ассет в `MyAssets.blend` (MyAsset).
+- `tools/nodes/gn_relief_texture_build.py` — группа `My_Relief_Texture`: рельеф только на верхней поверхности вместо
+  Remesh + Displace (`setup(ob, image=None, before="My_Engraving")`). Зона — грани с нормалью не дальше `Max Angle` от Z;
+  мельчится только она (`Subdivide`), новые точки её края схлопываются в старые вершины — меш замкнут. `Image` — картинка
+  высот (проекции по трём осям, UV не нужны), пусто — шум. Стоит ПЕРЕД `My_Engraving`: после Manifold на месте квадов веера
+  треугольников, рельеф идёт лучами. Гладкую поверхность хранит в `relief_off` / `relief_n` (POINT), `My_Engraving` ставит
+  канавки по ней. Merge by Distance с Selection по краевым рёбрам часть точек не сливает — без Selection, порог 1e-6.
+  Мастер-версия — ассет в `MyAssets.blend` (MyAsset).
 - `jewel_tools/metal_union.py` — кнопка Build Metal Mesh (панель Output → Metal for STL): металл
   выделенных объектов (меши + GN-инстансы, камни пропускаются) одним замкнутым мешем `Metal`
   в коллекции `Metal`; вход `Cutter` модификатора — катер по матрице каждого камня, вычитается
@@ -252,6 +271,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   убираются. Нужен, когда мастер в библиотеке новее сборщика в репозитории (доработан на другом Mac и не
   запушен): библиотека приходит через iCloud сама, сборщики — только через git. Из отстающего репозитория
   `publish()` не запускать — затрёт мастер.
+- `jewel_tools/proto_collection.py` — объекты без коллекции, на которые ссылаются модификаторы сцены (SampleGem,
+  SampleCast → SampleCastBool, пришедшие с ассетом группы), сами кладутся в скрытую коллекцию `Proto`
+  (есть — берётся она). Обход при загрузке файла и когда в файле появляются новые объекты без коллекции.
 - `local/old/gn_instance_face_build.py` — графы «Instance Face» / «My Instance Face» (в аддоне — кнопка Rebuild Instance Face).
 
 # Открытая задача: Gems List on Curve
