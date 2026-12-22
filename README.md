@@ -41,6 +41,8 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 | **Pretty Ruler** | Красивые размеры поверх штатного Measure: стрелки, выноски, углы, привязка к геометрии, калибровка референса по линейке. Быстрое включение и выключение — кнопка с линейкой в шапке вьюпорта, рядом с Overlays. **Publish** — выгрузка GLB с размерами в веб-просмотрщик |
 | **Output** | **Metal for STL:** Build Metal Mesh — весь металл в один замкнутый меш для печати; Weigh Selected — объём и вес. **Design Report** — отчёт по камням и металлу в PNG (данные из JewelCraft), папка — поле Folder. **Hi-Res Snapshot** — снимок вьюпорта в любом разрешении; разрешение, фон и раскладка — в Snapshot Settings |
 
+Кнопка с логотипом Blender справа в верхней панели, слева от выбора сцены (и File → Launch Another Blender) открывает ещё одну копию Blender с пустой сценой.
+
 Кнопки, которым не подходит выделение, серые: например, Symmetrize Curve активна только на кривой.
 
 ## Geometry Nodes группы
