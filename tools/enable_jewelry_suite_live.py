@@ -14,6 +14,7 @@ SUITE_SUBMODULES = (
     "hires_snapshot",
     "link_gems",
     "jc_gem_instances",
+    "launch_blender",
     "gn_subdivide_x",
     "curve_symmetry",
     "design_report_png",

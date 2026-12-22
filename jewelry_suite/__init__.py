@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import curve_symmetry, design_report_png, face_tools, gems, gn_instance_face, gn_subdivide_x, hires_snapshot, jc_gem_instances, link_gems, metal_union, object_utils, param_gem, pretty_ruler, prong_points, ruler_publish, surface_pave, ui_panel
+from . import curve_symmetry, design_report_png, face_tools, gems, gn_instance_face, gn_subdivide_x, hires_snapshot, jc_gem_instances, launch_blender, link_gems, metal_union, object_utils, param_gem, pretty_ruler, prong_points, ruler_publish, surface_pave, ui_panel
 
 
 # ui_panel первым: в нём панели-группы, родители для панелей остальных модулей.
@@ -24,6 +24,7 @@ _MODULES = (
     ruler_publish,
     design_report_png,
     jc_gem_instances,
+    launch_blender,
 )
 
 # Раскладка вкладки Jewelry: (модуль, панель, группа из ui_panel или None, порядок, свёрнута по умолчанию).
