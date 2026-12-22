@@ -4,7 +4,8 @@
 # JewelCraft считает камнем только инстанс объекта со свойством "gem" (lib/asset.py iter_gems). У My_Stone
 # с Stone Material (и с Squareness / Corner / Taper Angle) камень — инстанс копии меша, такого JewelCraft
 # не видит. Модуль подменяет iter_gems: к камням JewelCraft добавляются инстансы с атрибутом gem_r > 0,
-# у которых ссылка — геометрия, а не объект. Огранка — "gem" объекта с именем этой геометрии (Unit Pear,
+# у которых ссылка — геометрия, а не объект, на любой глубине вложенности: My Instance Face раскладывает
+# коллекцию с объектом My_Stone, и камень лежит на несколько уровней ниже. Огранка — "gem" объекта с именем этой геометрии (Unit Pear,
 # RWPRound, свой Diam), иначе атрибут gem_cut; цвет в отчёте — материал, которым покрашены грани камня; размер —
 # габарит меша камня на масштаб инстанса. Сцена и файлы JewelCraft не меняются.
 
@@ -112,8 +113,69 @@ def _gem_of(ref, cut_index: int | None) -> dict | None:
     return {"cut": CUTS[cut_index], "stone": "DIAMOND"}
 
 
+def _nested(ref, depsgraph, cache):
+    """Камни внутри ссылки инстанса — геометрии, объекта или коллекции (My Instance Face с коллекцией)."""
+    if ref is None:
+        return []
+    if not isinstance(ref, bpy.types.ID):
+        return _geometry_gems(ref, depsgraph, cache)
+    uid = ref.original.session_uid  # у вычисленной копии session_uid всегда 0
+    if uid in cache:
+        return cache[uid]
+    found = cache[uid] = []  # до обхода: вложенность сама в себя не зациклит
+    if isinstance(ref, bpy.types.Collection):
+        offset = Matrix.Translation(-ref.instance_offset)
+        for ob in ref.all_objects:
+            if not ob.hide_viewport:
+                world = offset @ ob.evaluated_get(depsgraph).matrix_world
+                found += [(world @ local, *gem) for local, *gem in _nested(ob, depsgraph, cache)]
+    elif isinstance(ref, bpy.types.Object) and "gem" not in ref:  # с "gem" JewelCraft находит сам
+        try:
+            geo = ref.evaluated_get(depsgraph).evaluated_geometry()
+        except (AttributeError, RuntimeError, ReferenceError):
+            return found
+        found += _geometry_gems(geo, depsgraph, cache)
+    return found
+
+
+def _geometry_gems(geo, depsgraph, cache):
+    """[(матрица, gem, меш, keep)] — камни геометрии на любой глубине вложенности инстансов."""
+    pc = geo.instances_pointcloud()
+    if pc is None:
+        return []
+    found = []
+    attrs = pc.attributes
+    refs = geo.instance_references()
+    keep = (geo, refs)
+    radius = attrs["gem_r"].data if "gem_r" in attrs else None
+    ref_index = attrs[".reference_index"].data if ".reference_index" in attrs else None
+    transform = attrs["instance_transform"].data
+    cut = attrs["gem_cut"].data if "gem_cut" in attrs else None
+    nested = {}
+    for i in range(len(transform)):
+        index = ref_index[i].value if ref_index is not None else 0
+        if not 0 <= index < len(refs):
+            continue
+        ref = refs[index]
+        local = Matrix(transform[i].value)
+        if ref is None or abs(local.to_3x3().determinant()) < 1e-12:  # носитель (ShowStone выкл)
+            continue
+        if radius is not None and radius[i].value > 0.0 and not isinstance(ref, bpy.types.ID):
+            mesh = ref.mesh
+            if mesh is not None and len(mesh.vertices):
+                gem = _gem_of(ref, cut[i].value if cut is not None else None)
+                if gem is not None:
+                    found.append((local, gem, mesh, keep))
+                continue
+        if index not in nested:
+            nested[index] = _nested(ref, depsgraph, cache)
+        found += [(local @ inner, *gem) for inner, *gem in nested[index]]
+    return found
+
+
 def _mesh_gems(depsgraph):
     """Камни-копии меша: инстансы с gem_r > 0, ссылка — геометрия (объекты с "gem" JewelCraft находит сам)."""
+    cache = {}
     for dup in depsgraph.object_instances:
         if dup.is_instance:
             continue
@@ -122,35 +184,15 @@ def _mesh_gems(depsgraph):
         if not any(md.type == "NODES" for md in getattr(orig, "modifiers", ())) or not orig.visible_get():
             continue
         try:
-            geo = ob.evaluated_geometry()
-            pc = geo.instances_pointcloud()
+            found = _geometry_gems(ob.evaluated_geometry(), depsgraph, cache)
         except (AttributeError, RuntimeError, ReferenceError):
             continue
-        if pc is None or "gem_r" not in pc.attributes:
-            continue
-        attrs = pc.attributes
-        refs = geo.instance_references()
-        keep = (geo, refs)
-        radius = attrs["gem_r"].data
-        ref_index = attrs[".reference_index"].data if ".reference_index" in attrs else None
-        transform = attrs["instance_transform"].data
-        cut = attrs["gem_cut"].data if "gem_cut" in attrs else None
-        for i in range(len(radius)):
-            if radius[i].value <= 0.0:
-                continue
-            ref = refs[ref_index[i].value if ref_index is not None else 0]
-            if isinstance(ref, bpy.types.ID):  # объект / коллекция — это уже iter_gems JewelCraft
-                continue
-            local = Matrix(transform[i].value)
-            if abs(local.to_3x3().determinant()) < 1e-12:  # носитель (ShowStone выкл)
-                continue
-            mesh = ref.mesh
-            if mesh is None or not len(mesh.vertices):
-                continue
-            gem = _gem_of(ref, cut[i].value if cut is not None else None)
-            if gem is None:
-                continue
-            proxy = _GemProxy(orig, gem, mesh, keep)
+        proxies = {}  # один камень, повторённый по касте, — один прокси: габарит меша считается один раз
+        for i, (local, gem, mesh, keep) in enumerate(found):
+            key = (mesh.as_pointer(), gem["cut"], gem["stone"])
+            if key not in proxies:
+                proxies[key] = _GemProxy(orig, gem, mesh, keep)
+            proxy = proxies[key]
             yield _Dup(proxy, orig, orig.matrix_world @ local, hash((orig.session_uid, i))), proxy, orig
 
 
