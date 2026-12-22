@@ -1,5 +1,13 @@
 # Jewelry Suite
 
+## Soul 0.8.0 для проверки на другом компьютере
+
+**[Скачать тестовый комплект для Blender 5.2](https://raw.githubusercontent.com/vladimirdyskin/BlenderJewelryAddons/codex/soul-workshop-0.8.0/soul/Soul-0.8.0-test.zip)** · [Инструкция по четырём сценам](soul/Review.md) · [Отчёт по зазорам](soul/curve/report.md)
+
+Распакуй комплект. Запусти Open-Soul.command на Mac или Open-Soul.cmd на Windows. Для ручной проверки установи внутренний [ZIP аддона](soul/jewelry_suite-0.8.0.zip) через Install from Disk и открой [Soul.blend](soul/Soul.blend). Для этих сцен достаточно Blender 5.2. Git, Homebrew и приватный экспортёр для проверки не требуются.
+
+## Основной проект
+
 Аддон Blender 5.2+ для параметрического ювелирного моделирования: камни, касты, раскладка
 по кривой и поверхности, металл для STL, размеры и отчёт. Всё на вкладке **Jewelry**
 боковой панели 3D-вьюпорта (N).
@@ -47,6 +55,50 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 
 ## Geometry Nodes группы
 
+### Параметрические изделия
+
+В версии 0.7.1 откройте **N → Jewelry → Components**. Каждый генератор создаёт один
+редактируемый объект. Начните со Stone, задайте огранку и размеры. Затем нажмите Cast
+и Prongs. Металл берёт форму камня через вход Stone. После создания каждую деталь
+можно сдвинуть и повернуть отдельно. Вырез под камень выполняется отдельным модификатором.
+Для выреза создайте Cutter, выделите резак, затем металл и нажмите Add Metal Bool.
+Удаление этого модификатора восстанавливает исходную геометрию.
+Шинка создаётся кнопкой Band или Profile Band.
+
+- Выделите детали и нажмите **Group**. Общий Empty управляет положением сборки.
+  **Ungroup** на нём освобождает все детали, на выбранной детали освобождает только её.
+- Для замены камня выделите металл, последним выделите новый камень и нажмите **Fit to Active**.
+  Связь меняет форму, положение остаётся прежним.
+- **Detach** копирует текущие параметры огранки в Local fit и снимает ссылку на камень.
+  Перед удалением исходного камня используйте Detach на зависимых деталях. Чтобы просто скрыть
+  камень с сохранением связи, выключите ShowStone.
+- **Only Prong** оставляет один крапан по номеру, **Skip Prong** пропускает указанный.
+  Нумерация начинается с 1, ноль отключает фильтр. Номера относятся к островам меша.
+- Панель **Along a curve** содержит Chain, Ornament, Pave и Gem List.
+  Для них нужна кривая с одним сплайном. Для Pave дополнительно укажите Surface.
+- Прежние шаблоны целых изделий доступны в свёрнутом разделе Complete designs.
+
+| Ассет | Назначение | Сборщик в tools/nodes |
+|---|---|---|
+| My_Stone | Независимый камень и источник размеров | `gn_stone_setting_build.py` |
+| My_Part_Cast, My_Part_Prongs, My_Part_Cutter | Отдельные компоненты с входом Stone и локальными параметрами | `gn_parts_publish.py` |
+| My_Ring | Шинка с переменным сечением и выходом Curve для направляющей | `gn_ring_build.py` |
+| Gems List on Curve | Градуированный ряд на одном сплайне | `gn_gems_list_build.py` |
+| My_Ring_Row, My_Setting | Кольцо с камнями и отдельный генератор каста с камнем | `gn_jewelry_build.py` |
+| My_Pave | Ряды на поверхности с метками камней и крапанов | `gn_pave_build.py` |
+| My_Chain | Чередующиеся звенья вдоль кривой | `gn_chain_build.py` |
+| My_Ornament | Радиальные повторы завитка по сплайну | `gn_ornament_build.py` |
+| My_Profile_Band | Профиль по эскизу и разрыв под каст | `gn_profile_band_build.py` |
+| My_Solitaire, My_Halo, My_Trilogy, My_Eternity | Кольца с центральной закрепкой или непрерывным рядом | `gn_design_rings.py` |
+| My_Earring, My_Pendant, My_Tennis_Bracelet, My_Clasp | Пусета, подвеска, браслет и отдельный тогл | `gn_accessories_build.py` |
+| My_Validation | Проверки рёбер, толщины и зазоров | `gn_validation_build.py` |
+
+[План, примеры, ограничения и проверка](tools/jewel/ROADMAP.md).
+Группы собираются в файле с мастер-группами и объектами библиотеки.
+Публикация всех восьми групп через `gn_parametric_publish.py` требует резервной копии.
+
+### Основные группы и инструменты
+
 Группы живут в `.blend` (библиотека ассетов `MyAssets.blend`). Для каждой есть
 идемпотентный скрипт-сборщик в `tools/nodes/`: повторный запуск пересобирает группу,
 ничего не плодя. Запуск — Text Editor → Run Script или через MCP.
@@ -63,6 +115,7 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 | Дорожка по кругу (eternity) | My_Eternity: камень + корзинка + перемычка N раз, число камней по диаметру и зазору; корзинка и перемычка — свои объекты или из параметров тем же конвейером, что Prong/Cube (точки ломаной, толщина проволоки, бокс перемычки) | `gn_eternity_build.py` |
 | Металл | My_Metal_Bool (Manifold-булеан металла, камень остаётся инстансом), Solidify XY (толщина только в XY) | `gn_metal_bool_build.py`, `gn_solidify_xy_build.py` |
 | Кольца | My_Facet_Ring (+ My_Facet_Faces — грани-носители на фасетах под камни), My_Cube_Ring | `gn_facet_ring_build.py`, `gn_cube_ring_build.py` |
+| Прорезной узор (сквозь пластину, рамка по контуру; на ленте кольца — перед Curve) | My_Openwork (ромб, квадрат, круг, овал; поворот и размер отверстий), My_Openwork_Diamond (первая версия, только ромбы) | `gn_openwork_build.py`, `gn_openwork_diamond_build.py` |
 | Орнамент и формы | Scroll Ornament, Wire Tube, My_Magen_David, My Array Flip | `gn_scroll_ornament_build.py`, `gn_wire_tube_build.py`, `gn_magen_david_build.py`, `gn_array_flip_build.py` |
 | Инстансы на гранях | My Instance Face (зеркало), Circular Instance Array, Face Rotation по UV | `gn_instance_face_mirror_patch.py`, `gn_circular_step_rotation_patch.py`, `gn_face_rotation_uv_patch.py` |
 | Части меша | Island Pick (одна несвязанная часть — остров — другого объекта, с его модификаторами; исходник не трогается) | `gn_island_pick_build.py` |

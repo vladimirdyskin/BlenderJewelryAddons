@@ -36,6 +36,19 @@ def _value(md, name: str):
     return getattr(md.properties.inputs, item.identifier).value if item else None
 
 
+def prong_source(ob):
+    own = _modifier(ob, _PRONGS)
+    if own or not _modifier(ob, _STONE):
+        return own
+    # Site vertices live on the stone carrier for both modifier arrangements.
+    for candidate in bpy.context.scene.objects:
+        for md in candidate.modifiers:
+            if md.type == 'NODES' and md.node_group and md.node_group.get('jewel_prong_overrides'):
+                if md.node_group.name.startswith('My_Part_Prongs') and _value(md, 'Stone') == ob:
+                    return md
+    return None
+
+
 def default_points(ob: bpy.types.Object) -> list[tuple[float, float]] | None:
     """Места крапанов по умолчанию в мм, в координатах объекта. None — контур огранки не найден."""
     md = _modifier(ob, _STONE)
@@ -44,7 +57,7 @@ def default_points(ob: bpy.types.Object) -> list[tuple[float, float]] | None:
     length = width if cut == "Round" else _value(md, "Length")
     outline = _value(md, "Outline")
     if outline is None and cut == "Round":
-        prongs = _modifier(ob, _PRONGS)
+        prongs = prong_source(ob)
         count = _value(prongs, "Count") if prongs else 4
         angle = _value(prongs, "° Z") if prongs else pi / 4
         return [(0.5 * width * cos(angle + 2 * pi * k / count), 0.5 * width * sin(angle + 2 * pi * k / count))
@@ -58,7 +71,7 @@ def default_points(ob: bpy.types.Object) -> list[tuple[float, float]] | None:
     tag = mesh.attributes.get("site_n")
     if tag is not None:
         # наборы мест по Count (как site_pick в gn_stone_setting_build.py): ближайший по числу, поровну — меньший
-        prongs = _modifier(ob, _PRONGS)
+        prongs = prong_source(ob)
         count = _value(prongs, "Count") if prongs else 4
         cost = {i: abs(tag.data[i].value - (count - 0.25)) for i in sites}
         sites = [i for i in sites if cost[i] <= min(cost.values()) + 0.01]
