@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from . import contour_layout, design_panel, print_check
 from . import curve_symmetry, design_report_png, face_tools, gems, gn_instance_face, gn_subdivide_x, hires_snapshot, jc_gem_instances, link_gems, metal_union, object_utils, param_gem, pretty_ruler, prong_points, ruler_publish, surface_pave, ui_panel
 
 
 # ui_panel первым: в нём панели-группы, родители для панелей остальных модулей.
 _MODULES = (
+    contour_layout,
+    print_check,
+    design_panel,
     ui_panel,
     gems,
     face_tools,
