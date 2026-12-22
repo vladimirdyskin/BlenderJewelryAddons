@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "jewelry_suite"
-version = "0.5.1"
+version = "0.8.0"
 name = "Jewelry Suite"
 tagline = "Parametric jewelry modeling and drafting tools"
 maintainer = "Vladimir Dyskin"
@@ -10,7 +10,7 @@ blender_version_min = "5.2.0"
 license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
-files = "Load gem templates and save hi-res viewport snapshots"
+files = "Load templates, save snapshots and export checked STL files"
 
 [build]
 paths_exclude_pattern = [

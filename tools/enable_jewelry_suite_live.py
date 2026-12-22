@@ -8,6 +8,11 @@ import bpy
 
 SUITE_MODULE = "bl_ext.user_default.jewelry_suite"
 SUITE_SUBMODULES = (
+    "contour_layout",
+    "print_check",
+    "design_panel",
+    "hollow",
+    "shoulders",
     "gems",
     "face_tools",
     "gn_instance_face",
@@ -24,6 +29,7 @@ SUITE_SUBMODULES = (
     "object_utils",
     "param_gem",
     "prong_points",
+    "prong_overrides",
     "ui_panel",
     "pretty_ruler",
     "ruler_publish",

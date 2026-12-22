@@ -84,6 +84,7 @@ def build_group(name=GROUP_NAME):
     ng = bpy.data.node_groups.get(name)
     if ng is None:
         ng = bpy.data.node_groups.new(name, "GeometryNodeTree")
+    ng.is_modifier = True
     ng.nodes.clear()  # datablock и интерфейс оставляем — ссылки и значения модификаторов живут
     ensure_interface(ng)
 
