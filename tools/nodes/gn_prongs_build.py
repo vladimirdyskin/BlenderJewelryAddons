@@ -39,19 +39,25 @@ Prong Tilt: Z = Up * cos - side * sin, плюс — верхушки к камн
 
 Оси крапана одинаковы относительно своего камня (зеркальная расстановка): +Y — side, от линии
 ряда к крапану (по стороне Inner/Outer, а не по положению — отрицательный Offset не переворачивает),
-+X — вдоль ряда от своего камня (общий крапан при Along Offset = 0 — по ходу ряда).
++X — вдоль ряда от своего камня (общий крапан при Along Offset своей стороны = 0 — по ходу ряда).
 Где Z x X смотрит против side, Scale Y = -1: несимметричный крапан отражается, как копии камней.
 Inner/Outer Offset и Scale XY — своей стороны.
 
 Чтобы убрать одну сторону, поставьте ей Scale XY = 0.
+
+Inner/Outer Bottom Offset: вершины группы Bottom (или bottom) объекта Prongs сдвигаются по Z крапана на
+вес * сдвиг (в единицах объекта, до Scale Z): минус — низ ниже, крапан длиннее. Нет группы — без сдвига.
+Свой меш на каждую сторону, два Instance on Points по стороне.
 
 Scale by Stone: размеры крапана заданы для камня размером 1 и умножаются на размер камня
 (атрибут gem_size от My_Gems_Curve; нет атрибута — 1): Scale XY, Scale Z, Inner/Outer Offset,
 Z Offset. В зазоре — среднее двух соседних камней, на конце ряда — крайний камень.
 Max Gap и Start/End Offset — зазоры от края камня, не масштабируются.
 
-Along Offset (не 0): крапан в зазоре делится на два, сдвиг вдоль ряда (T) на -+Along Offset
-от середины зазора — каждому камню свой, по четыре крапана на камень. На конце ряда пара одна.
+Inner/Outer Along Offset — у каждой стороны свой: 0 — в зазоре один общий крапан, не 0 — крапан
+делится на два, сдвиг вдоль ряда (T) на -+Along Offset от середины зазора, каждому камню свой
+(с одной стороны общий, с другой по два — можно). На конце ряда крапан один.
+Старый общий Along Offset скрипт переносит в оба и удаляет.
 С Scale by Stone разделённый крапан (и его Along Offset) — по своему камню, общий — по среднему.
 Inner/Outer Offset (вбок) у обоих — по среднему двух камней: крапана зазора стоят в одну линию.
 
@@ -72,6 +78,7 @@ ATTR_ALONG = "gem_along"
 ATTR_R = "gem_r"
 ATTR_MIRROR = "gem_mirror"
 ATTR_SIZE = "gem_size"
+BOTTOM_GROUPS = ("Bottom", "bottom")  # группа вершин низа крапана в объекте Prongs (имя в любом регистре из двух)
 
 # (имя, тип, default, min, max, панель, subtype)
 SOCKETS = [
@@ -82,13 +89,16 @@ SOCKETS = [
     ("Realize", "NodeSocketBool", False, None, None, None, None),
     ("Inner Offset", "NodeSocketFloat", 0.4, None, None, "Inner", None),
     ("Inner Scale XY", "NodeSocketFloat", 1.0, 0.0, None, "Inner", None),
+    ("Inner Along Offset", "NodeSocketFloat", 0.0, None, None, "Inner", None),
+    ("Inner Bottom Offset", "NodeSocketFloat", 0.0, None, None, "Inner", None),
     ("Outer Offset", "NodeSocketFloat", 0.4, None, None, "Outer", None),
     ("Outer Scale XY", "NodeSocketFloat", 1.0, 0.0, None, "Outer", None),
+    ("Outer Along Offset", "NodeSocketFloat", 0.0, None, None, "Outer", None),
+    ("Outer Bottom Offset", "NodeSocketFloat", 0.0, None, None, "Outer", None),
     ("Scale Z", "NodeSocketFloat", 1.0, 0.0, None, "Prong", None),
     ("Z Offset", "NodeSocketFloat", 0.0, None, None, "Prong", None),
     ("Prong Tilt", "NodeSocketFloat", 0.0, None, None, "Prong", "ANGLE"),
     ("Scale by Stone", "NodeSocketBool", False, None, None, "Prong", None),
-    ("Along Offset", "NodeSocketFloat", 0.0, None, None, "Prong", None),
     ("Max Gap", "NodeSocketFloat", 1.0, 0.0, None, "Row", None),
     ("Prong at Start", "NodeSocketBool", False, None, None, "Row", None),
     ("Start Offset", "NodeSocketFloat", 0.05, None, None, "Row", None),
@@ -129,6 +139,23 @@ def ensure_interface(ng):
                 for ident, default in added:
                     if default is not None:
                         getattr(md.properties.inputs, ident).value = default
+
+
+def split_along_offset(ng):
+    """Общий Along Offset (панель Prong) -> Inner/Outer Along Offset: значение на модификаторах
+    переносится в оба, старый сокет удаляется."""
+    ids = {it.name: it for it in ng.interface.items_tree if it.item_type == "SOCKET" and it.in_out == "INPUT"}
+    old = ids.get("Along Offset")
+    if old is None:
+        return
+    for obj in bpy.data.objects:
+        for md in obj.modifiers:
+            if md.type == "NODES" and md.node_group == ng:
+                v = getattr(md.properties.inputs, old.identifier).value
+                for name in ("Inner Along Offset", "Outer Along Offset"):
+                    getattr(md.properties.inputs, ids[name].identifier).value = v
+    ng.interface.remove(old)
+    print("Along Offset split into Inner/Outer Along Offset")
 
 
 class B:
@@ -265,6 +292,7 @@ def build_group():
     if ng is None:
         ng = bpy.data.node_groups.new(GROUP_NAME, "GeometryNodeTree")
     ensure_interface(ng)
+    split_along_offset(ng)
     ng.nodes.clear()
 
     b = B(ng, -300)
@@ -404,39 +432,44 @@ def build_group():
     mean = b.stat(sites.outputs["Geometry"], probe, "FLOAT", 5800, 200)
     outward = b.switch("FLOAT", b.cmp("GREATER_EQUAL", mean, 0.0, 6000, 200), -1.0, 1.0, 6180, 200)
 
-    # --- Along Offset: крапан в зазоре делится на два, каждому камню свой ---
+    # --- стороны: внутрь и наружу ---
+    b.section("Sides")
+    dup2 = b.node("GeometryNodeDuplicateElements", 6440, 200, domain="POINT")
+    b.link(sites.outputs["Geometry"], dup2.inputs["Geometry"])
+    dup2.inputs["Amount"].default_value = 2
+    inner = b.cmp("GREATER_THAN", dup2.outputs["Duplicate Index"], 0.5, 6440, -60)
+    along_off = b.switch("FLOAT", inner, b.g("Outer Along Offset"), b.g("Inner Along Offset"), 6440, -280)
+
+    # --- Along Offset своей стороны: крапан в зазоре делится на два, каждому камню свой ---
     b.section("Along Split")
     s_back, s_front = sites.outputs["S Back"], sites.outputs["S Front"]
     split = b.boolean("AND", sites.outputs["Pair"],
-                      b.cmp("NOT_EQUAL", b.g("Along Offset"), 0.0, 6200, -640), 6380, -640)
-    dup_a = b.node("GeometryNodeDuplicateElements", 6440, 200, domain="POINT")
-    b.link(sites.outputs["Geometry"], dup_a.inputs["Geometry"])
-    b.link(b.switch("INT", split, 1, 2, 6440, -640), dup_a.inputs["Amount"])
-    front = b.cmp("GREATER_THAN", dup_a.outputs["Duplicate Index"], 0.5, 6620, -460)
-    shift = b.switch("FLOAT", split, 0.0, b.switch("FLOAT", front, -1.0, 1.0, 6800, -460), 6980, -460)
+                      b.cmp("NOT_EQUAL", along_off, 0.0, 6660, -640), 6840, -640)
+    dup_a = b.node("GeometryNodeDuplicateElements", 6900, 200, domain="POINT")
+    b.link(dup2.outputs["Geometry"], dup_a.inputs["Geometry"])
+    b.link(b.switch("INT", split, 1, 2, 6900, -640), dup_a.inputs["Amount"])
+    front = b.cmp("GREATER_THAN", dup_a.outputs["Duplicate Index"], 0.5, 7080, -460)
+    shift = b.switch("FLOAT", split, 0.0, b.switch("FLOAT", front, -1.0, 1.0, 7260, -460), 7440, -460)
     # Scale by Stone: разделённый — по своему камню, общий — среднее двух
-    own_s = b.switch("FLOAT", front, s_back, s_front, 6800, -820)
-    mean_s = b.math("MULTIPLY", b.math("ADD", s_back, s_front, 6800, -1000), 0.5, 6980, -1000)
+    own_s = b.switch("FLOAT", front, s_back, s_front, 7260, -820)
+    mean_s = b.math("MULTIPLY", b.math("ADD", s_back, s_front, 7260, -1000), 0.5, 7440, -1000)
     k = b.switch("FLOAT", b.g("Scale by Stone"), 1.0,
-                 b.switch("FLOAT", split, mean_s, own_s, 7160, -820), 7340, -820)
-    step = b.math("MULTIPLY", b.math("MULTIPLY", shift, b.g("Along Offset"), 7160, -460), k, 7340, -460)
-    site = b.vmath("ADD", sites.outputs["Site"], b.vmath("SCALE", sites.outputs["T"], step, 7520, -460), 7700, -460)
+                 b.switch("FLOAT", split, mean_s, own_s, 7620, -820), 7800, -820)
+    step = b.math("MULTIPLY", b.math("MULTIPLY", shift, along_off, 7620, -460), k, 7800, -460)
+    site = b.vmath("ADD", sites.outputs["Site"], b.vmath("SCALE", sites.outputs["T"], step, 7980, -460), 8160, -460)
     # отступ вбок — по среднему двух камней: крапана зазора стоят в одну линию
-    k_side = b.switch("FLOAT", b.g("Scale by Stone"), 1.0, mean_s, 7340, -1000)
+    k_side = b.switch("FLOAT", b.g("Scale by Stone"), 1.0, mean_s, 7800, -1000)
     along_cap = b.capture(dup_a.outputs["Geometry"], {
-        "Site": ("VECTOR", site), "K": ("FLOAT", k), "K Side": ("FLOAT", k_side),
+        "Site": ("VECTOR", site), "K": ("FLOAT", k), "K Side": ("FLOAT", k_side), "Inner": ("BOOLEAN", inner),
         # разделённый передний крапан: свой камень впереди, X назад
         "X Sign": ("FLOAT", b.math("MULTIPLY", sites.outputs["X Sign"],
-                                   b.switch("FLOAT", b.boolean("AND", split, front, 7340, -1180), 1.0, -1.0,
-                                            7520, -1180), 7700, -1180)),
-    }, 7900, 200)
+                                   b.switch("FLOAT", b.boolean("AND", split, front, 7800, -1180), 1.0, -1.0,
+                                            7980, -1180), 8160, -1180)),
+    }, 8360, 200)
 
-    # --- крапана: внутрь и наружу ---
+    # --- крапана ---
     b.section("Prongs")
-    dup2 = b.node("GeometryNodeDuplicateElements", 8140, 200, domain="POINT")
-    b.link(along_cap.outputs["Geometry"], dup2.inputs["Geometry"])
-    dup2.inputs["Amount"].default_value = 2
-    inner = b.cmp("GREATER_THAN", dup2.outputs["Duplicate Index"], 0.5, 6440, -60)
+    inner = along_cap.outputs["Inner"]
     k = along_cap.outputs["K"]
     offset = b.math("MULTIPLY", b.switch("FLOAT", inner, b.g("Outer Offset"), b.g("Inner Offset"), 6660, -60),
                     along_cap.outputs["K Side"], 6840, -60)
@@ -449,7 +482,7 @@ def build_group():
     lifted = b.vmath("ADD", moved, b.vmath("SCALE", sites.outputs["Up"],
                                            b.math("MULTIPLY", b.g("Z Offset"), k, 7020, -240), 7200, -240), 7380, -60)
     place = b.node("GeometryNodeSetPosition", 7580, 200)
-    b.link(dup2.outputs["Geometry"], place.inputs["Geometry"])
+    b.link(along_cap.outputs["Geometry"], place.inputs["Geometry"])
     b.link(lifted, place.inputs["Position"])
 
     # наклон вокруг origin крапана: плюс — верхушка к середине ряда
@@ -479,16 +512,31 @@ def build_group():
     b.link(info.outputs["Geometry"], mat.inputs["Geometry"])
     b.link(b.g("Metal Material"), mat.inputs["Material"])
 
-    iop = b.node("GeometryNodeInstanceOnPoints", 7980, 200)
-    b.link(place.outputs["Geometry"], iop.inputs["Points"])
-    b.link(mat.outputs["Geometry"], iop.inputs["Instance"])
-    b.link(rot.outputs["Rotation"], iop.inputs["Rotation"])
-    b.link(scale.outputs["Vector"], iop.inputs["Scale"])
+    # Bottom Offset своей стороны: вершины группы Bottom сдвигаются по Z крапана (вес * сдвиг),
+    # свой меш на каждую сторону, Instance on Points по выбору стороны (порядок входов
+    # multi-input у Geometry to Instance не гарантирован — поэтому два узла)
+    bottom = b.math("MAXIMUM", b.named(BOTTOM_GROUPS[0], "FLOAT", 7000, -1000).outputs["Attribute"],
+                    b.named(BOTTOM_GROUPS[1], "FLOAT", 7000, -1160).outputs["Attribute"], 7200, -1000)
+    join_sides = b.node("GeometryNodeJoinGeometry", 8100, 200)
+    for i, (sock, sel) in enumerate((("Inner Bottom Offset", inner),
+                                     ("Outer Bottom Offset", b.boolean("NOT", inner, None, 7800, -1400)))):
+        lift = b.node("ShaderNodeCombineXYZ", 7400, -1160 - 180 * i)
+        b.link(b.math("MULTIPLY", bottom, b.g(sock), 7200, -1160 - 180 * i), lift.inputs["Z"])
+        sp = b.node("GeometryNodeSetPosition", 7600, -820 - 180 * i)
+        b.link(mat.outputs["Geometry"], sp.inputs["Geometry"])
+        b.link(lift.outputs["Vector"], sp.inputs["Offset"])
+        iop = b.node("GeometryNodeInstanceOnPoints", 7980, 200 - 300 * i)
+        b.link(place.outputs["Geometry"], iop.inputs["Points"])
+        b.link(sel, iop.inputs["Selection"])
+        b.link(sp.outputs["Geometry"], iop.inputs["Instance"])
+        b.link(rot.outputs["Rotation"], iop.inputs["Rotation"])
+        b.link(scale.outputs["Vector"], iop.inputs["Scale"])
+        b.link(iop.outputs["Instances"], join_sides.inputs["Geometry"])
     # атрибуты камней остались на точках и перешли на крапана: иначе их примут за камни
     rm = b.node("GeometryNodeRemoveAttribute", 8200, 200)
     rm.inputs["Pattern Mode"].default_value = "Wildcard"
     rm.inputs["Name"].default_value = "gem_*"
-    b.link(iop.outputs["Instances"], rm.inputs["Geometry"])
+    b.link(join_sides.outputs["Geometry"], rm.inputs["Geometry"])
     # камни с объекта Stones: из его координат в координаты своего объекта
     rel = b.node("GeometryNodeObjectInfo", 8200, -200, transform_space="RELATIVE")
     b.link(b.g("Stones"), rel.inputs["Object"])

@@ -54,7 +54,7 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 | Что | Группы | Сборщик |
 |---|---|---|
 | Каст с камнем (основная связка) | My_Stone → My_Stone_Prongs → My_Stone_Cast → My_Setting_Bool, My_Stone_Cutter | `gn_stone_setting_build.py` (+ `_update`, `_publish`) |
-| Касты отдельно | My_Round_Cast, My_Gem_Cast, My_Prongs | `gn_round_cast_build.py`, `gn_gem_cast_build.py`, `gn_prongs_build.py` |
+| Касты отдельно | My_Round_Cast, My_Gem_Cast, My_Prongs, My_Gem_Casts (касты на камни ряда) | `gn_round_cast_build.py`, `gn_gem_cast_build.py`, `gn_prongs_build.py`, `gn_gem_casts_build.py` |
 | Гравировка линиями по поверхности | My_Engraving | `gn_engraving_build.py` |
 | Рельефная текстура на верхней поверхности | My_Relief_Texture | `gn_relief_texture_build.py` |
 | Катеры и просвет | My_Gem_Cutters, My_Gem_Channel, Pave Cutters | `gn_gem_cutters_build.py`, `gn_gem_channel_build.py`, `gn_pave_cutters_build.py` |
