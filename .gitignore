@@ -17,3 +17,5 @@
 **/.DS_Store
 /dist/
 /parametric_gems/tests/*.png
+
+!/soul/
