@@ -115,6 +115,7 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 | Дорожка по кругу (eternity) | My_Eternity: камень + корзинка + перемычка N раз, число камней по диаметру и зазору; корзинка и перемычка — свои объекты или из параметров тем же конвейером, что Prong/Cube (точки ломаной, толщина проволоки, бокс перемычки) | `gn_eternity_build.py` |
 | Металл | My_Metal_Bool (Manifold-булеан металла, камень остаётся инстансом), Solidify XY (толщина только в XY) | `gn_metal_bool_build.py`, `gn_solidify_xy_build.py` |
 | Кольца | My_Facet_Ring (+ My_Facet_Faces — грани-носители на фасетах под камни), My_Cube_Ring | `gn_facet_ring_build.py`, `gn_cube_ring_build.py` |
+| «Винты» по кругу кольца (круглая канавка и шлиц), модификатор на самом кольце | My_Screw_Heads | `gn_screw_heads_build.py` |
 | Прорезной узор (сквозь пластину, рамка по контуру; на ленте кольца — перед Curve) | My_Openwork (ромб, квадрат, круг, овал; поворот и размер отверстий), My_Openwork_Diamond (первая версия, только ромбы) | `gn_openwork_build.py`, `gn_openwork_diamond_build.py` |
 | Орнамент и формы | Scroll Ornament, Wire Tube, My_Magen_David, My Array Flip | `gn_scroll_ornament_build.py`, `gn_wire_tube_build.py`, `gn_magen_david_build.py`, `gn_array_flip_build.py` |
 | Инстансы на гранях | My Instance Face (зеркало), Circular Instance Array, Face Rotation по UV | `gn_instance_face_mirror_patch.py`, `gn_circular_step_rotation_patch.py`, `gn_face_rotation_uv_patch.py` |
