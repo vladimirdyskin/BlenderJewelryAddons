@@ -2708,6 +2708,47 @@ def render_bezel_sheet(ss, obs):
     render_cells(PREVIEW_BEZEL, "My_Stone_Cast: Bezel (quarter cut away)", cells, (1500, 0))
 
 
+def check_trillion_shape(errors, ss):
+    """Раздел 22: Side Bulge и Girdle у My_Stone (Trillion) — габарит и полная высота прежние, грани плоские, камень
+    и металл замкнуты, средняя толщина рундиста = Girdle; оба 0 — камень остаётся инстансом объекта."""
+    w, ln, h = 13.8, 13.91, 7.67
+    ob = ss["setup"]("Trillion", w, ln, name="Trillion shape")
+    stack_defaults(ob, ss)
+    unit = bpy.data.objects["Unit Trillion"]
+    print("trillion bulge  girdle   box                      mean girdle  min     off plane  metal closed")
+    for bulge, girdle in ((0.0, 0.0), (5.0, 0.6), (4.0, 0.46), (15.0, 0.0), (-8.0, 0.6)):
+        for name, v in (("Side Bulge", bulge), ("Girdle", girdle), ("Height", h)):
+            put(ob, "My_Stone", ("Stone", name), v)
+        verts, faces = evaluate(ob)[:2]
+        dg = bpy.context.evaluated_depsgraph_get()
+        same, co, polys = False, [], []
+        for i in dg.object_instances:
+            if i.is_instance and i.parent and i.parent.original == ob and abs(i.matrix_world.determinant()) > 1e-9:
+                m = i.matrix_world.copy()
+                same = i.object.original == unit
+                co = [m @ v.co for v in i.object.data.vertices]
+                polys = [tuple(p.vertices) for p in i.object.data.polygons]
+        box = [max(v[a] for v in co) - min(v[a] for v in co) for a in range(3)]
+        flat, thick = 0.0, []
+        for f in polys:
+            pts = [co[i] for i in f]
+            c, n = sum(pts, Vector()) / len(pts), Vector()
+            for a, b in zip(pts, pts[1:] + pts[:1]):
+                n += (a - c).cross(b - c)
+            n.normalize()
+            flat = max([flat] + [abs((q - c).dot(n)) for q in pts])
+            if abs(n.z) < 0.05:                     # грань рундиста: вертикальные рёбра
+                thick += [abs(a.z - b.z) for a, b in zip(pts, pts[1:] + pts[:1]) if (a - b).xy.length < 1e-4]
+        mean = sum(thick) / max(len(thick), 1)
+        ok = (closed_outward(co, polys)[0] and closed_outward(verts, faces)[0] and flat < 0.001 and min(thick, default=0) > 0
+              and max(abs(a - b) for a, b in zip(box, (w, ln, h))) < 0.001 and same == (not bulge and not girdle)
+              and (not girdle or abs(mean - girdle) < 0.002))
+        print("%9.0f %9.2f   %s   %.3f   %.3f   %.4f   %s" % (bulge, girdle, " x ".join("%.3f" % v for v in box), mean,
+                                                              min(thick, default=0), flat, ok))
+        if not ok:
+            errors.append("trillion shape: bulge %g girdle %g" % (bulge, girdle))
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     paths = [a for a in args if a.endswith(".blend")]
@@ -2744,6 +2785,7 @@ def main():
     check_height(errors, ss, cutter)
     check_tilt_limit(errors, ss)
     check_site_sets(errors, ss)
+    check_trillion_shape(errors, ss)
     print("nodes: %s" % ", ".join("%s %d" % (g, len(groups[g].nodes)) for g in ss["ORDER"]))
     if "--preview" in args:
         render_sheet(ss, round_ob, em_ob)
