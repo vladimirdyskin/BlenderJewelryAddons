@@ -2,7 +2,7 @@
 
 # Камни My_Stone в JewelCraft (Gem Map, Design Report и наш PNG-отчёт, Spacing Overlay, Select Overlaps).
 # JewelCraft считает камнем только инстанс объекта со свойством "gem" (lib/asset.py iter_gems). У My_Stone
-# с Stone Material (и с Squareness / Corner / Taper Angle) камень — инстанс копии меша, такого JewelCraft
+# с Stone Material (и с Squareness / Corner / Taper Angle / Side Bulge / Girdle) камень — инстанс копии меша, такого JewelCraft
 # не видит. Модуль подменяет iter_gems: к камням JewelCraft добавляются инстансы с атрибутом gem_r > 0,
 # у которых ссылка — геометрия, а не объект, на любой глубине вложенности: My Instance Face раскладывает
 # коллекцию с объектом My_Stone, и камень лежит на несколько уровней ниже. Огранка — "gem" объекта с именем этой геометрии (Unit Pear,
