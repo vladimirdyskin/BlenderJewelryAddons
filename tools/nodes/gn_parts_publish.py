@@ -106,6 +106,8 @@ def component(name, master):
     if name=='My_Part_Cast':
         socket('Crown Count','Int',default_value=4,min_value=2,max_value=32)
         socket('Crown Rotation','Float',subtype='ANGLE',default_value=math.pi/4)
+        socket('Crown by Count','Bool',default_value=False,description='Spread Crown Count evenly along the girdle of any cut. '
+               'Off: Count and Rotation work for Round, other cuts use their own places')
     metal=bpy.data.node_groups[master]
     controls=list(expose(metal,{'Geometry','Stones','Stones Collection'}))
     inputs=node('NodeGroupInput',-1150,100).outputs
@@ -124,8 +126,9 @@ def component(name, master):
     link(info.outputs['Geometry'],parts.inputs[0])
     stream=parts.outputs['Instances']
     if name=='My_Part_Cast':
-        for j,(attr,kind,key) in enumerate([('set_count','INT','Crown Count'),('set_rotz','FLOAT','Crown Rotation')]):
-            store=node('GeometryNodeStoreNamedAttribute',40+230*j,310,domain='INSTANCE',data_type=kind)
+        for j,(attr,kind,key) in enumerate([('set_count','INT','Crown Count'),('set_rotz','FLOAT','Crown Rotation'),
+                                               ('set_even','BOOLEAN','Crown by Count')]):
+            store=node('GeometryNodeStoreNamedAttribute',-190+230*j,310,domain='INSTANCE',data_type=kind)
             store.inputs['Name'].default_value=attr
             link(stream,store.inputs['Geometry'])
             link(inputs[key],store.inputs['Value'])
@@ -193,6 +196,8 @@ def publish(source,dest):
     blank=unseated_cast(bpy.data.node_groups['My_Stone_Cast'])
     for key in ('My_Openwork','My_Stone','My_Setting_Bool','My_Stone_Prongs','My_Stone_Cutter',blank.name):
         bpy.data.node_groups[key].use_fake_user=True
+    # The Stone button tells the current stone from older copies already in a file (jewel_tools/design_panel.py).
+    bpy.data.node_groups['My_Stone']['jewel_params']=1
     for name,master in PARTS.items():
         component(name,blank.name if name=='My_Part_Cast' else master)
     bpy.ops.wm.save_as_mainfile(filepath=dest,compress=True)

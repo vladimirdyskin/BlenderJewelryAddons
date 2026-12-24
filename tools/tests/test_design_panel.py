@@ -42,6 +42,53 @@ def test():
         assert create(design='My_Stone') == {'FINISHED'}
         fresh = ctx.object.modifiers[0].node_group
         assert fresh != old and 'Side Bulge' in fresh.interface.items_tree
+        assert fresh.get('jewel_params') and 'Layout' in panel.load_group('My_Part_Prongs').interface.items_tree
+        # Layout By Count: Prong Points to Mesh writes the same places and switches the prongs back to them.
+        assert create(design='My_Stone') == {'FINISHED'}
+        stone = ctx.object
+
+        def put(md, key, value):
+            panel.control(md, key).value = value
+            md.id_data.update_tag()
+
+        def metal(ob):
+            ctx.view_layer.update()
+            return [tuple(v.co) for v in ob.evaluated_get(ctx.evaluated_depsgraph_get()).data.vertices]
+
+        def activate(ob):
+            for item in ctx.selected_objects:
+                item.select_set(False)
+            ob.select_set(True)
+            ctx.view_layer.objects.active = ob
+
+        for cut in ('Pear', 'Princess', 'Heart', 'Emerald', 'Oval', 'Round'):
+            put(stone.modifiers[0], 'Cut', cut)
+            activate(stone)
+            assert create(design='My_Part_Prongs') == {'FINISHED'}
+            prongs = ctx.object
+            md = prongs.modifiers[0]
+            put(md, 'Layout', 'By Count')
+            put(md, 'Count', 5)
+            counted = metal(prongs)
+            activate(stone)
+            assert bpy.ops.object.prong_points_to_mesh() == {'FINISHED'}
+            assert panel.control(md, 'Layout').value == 'By Cut'
+            own = metal(prongs)
+            gap = max(min(max(abs(p[i]-q[i]) for i in range(3)) for q in own) for p in counted)
+            assert len(stone.data.vertices) == 5 and len(own) == len(counted) and gap < .02, (cut, gap)
+            stone.data.clear_geometry()
+            bpy.data.objects.remove(prongs)
+        # Crown by Count: any cut takes the number.
+        put(stone.modifiers[0], 'Cut', 'Princess')
+        activate(stone)
+        assert create(design='My_Part_Cast') == {'FINISHED'}
+        md = ctx.object.modifiers[0]
+        put(md, 'Type', 'Crown')
+        put(md, 'Crown by Count', True)
+        put(md, 'Crown Count', 5)
+        five = metal(ctx.object)
+        put(md, 'Crown Count', 7)
+        assert five and metal(ctx.object) != five
         assert create(design='My_Halo') == {'FINISHED'}
         assert create(design='My_Validation') == {'FINISHED'}
         assert create(design='My_Validation') == {'FINISHED'}

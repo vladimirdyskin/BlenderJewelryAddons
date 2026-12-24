@@ -2596,13 +2596,17 @@ def build_prongs():
     v_on = gi("Prongs", "V at Corners")
     v_thick = b.switch("FLOAT", v_on, 0.5, gi("Prongs", "V Thickness"), 3700, -5400)
     v_len = b.switch("FLOAT", v_on, 1.0, gi("Prongs", "V Length"), 3700, -5550)
+    # рамка V Prong — по ней gn_prong_overrides.py отличает входы V-крапана от входов отдельных крапанов
+    b.section("V Prong")
+    v_height = b.switch("FLOAT", v_on, 80.0, gi("Prongs", "Set Height"), 3700, -5850)
+    b.frame = None
     # луч от угла может пройти мимо площадки (багет: нормаль — по одной из сторон) — тогда кратчайший путь
     v_path = b.switch("FLOAT", ray.outputs["Is Hit"], crown_o, ray.outputs["Hit Distance"], 3700, -5700)
     vmesh, o_sites_v = build_v(b, o_sites, fr["loop"], fr["sharp"], v_on, v_path, b.math("DIVIDE", gi("Prongs", "Intersection"), 100.0,
                                                                    3800, -5200),
                                v_thick, v_len, bottom_z, dome_z, tilt,
                                v["gem_table"], v["set_on"], gi("Prongs", "Set Cover"),
-                               b.switch("FLOAT", v_on, 80.0, gi("Prongs", "Set Height"), 3700, -5850), v["set_round"], gi("Prongs", "Foot Offset"), 600, -12000)
+                               v_height, v["set_round"], gi("Prongs", "Foot Offset"), 600, -12000)
     vmesh = gate(b, has_o, vmesh, 4100, -1800)
     b.section("Outline Sites")
     x0, y0 = 5600, -3000

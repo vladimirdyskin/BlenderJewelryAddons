@@ -136,6 +136,9 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 | Layout: By Cut | крапана на местах огранки; Count — у Round и Marquise, ° Z — у Round |
 | Layout: By Count | Count крапанов поровну по контуру и ° Z — на всех огранках |
 
+В режиме By Cut Count у остальных огранок ничего не меняет: для своего числа крапанов включить By Count. У отдельного каста из
+плагина (Type = Crown) то же делает галочка Crown by Count.
+
 Проверка, что молчащих входов нет: `tools/tests/test_stone_params.py`.
 
 **`tools/jewel/jewel.py`** — изделие как короткая программа: `stone()`, `prongs()`, `cast()`,
