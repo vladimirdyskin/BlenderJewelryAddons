@@ -122,6 +122,25 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 | Части меша | Island Pick (одна несвязанная часть — остров — другого объекта, с его модификаторами; исходник не трогается) | `gn_island_pick_build.py` |
 | Группы из библиотеки | группы открытого файла заменить мастерами из `MyAssets.blend` (когда мастер новее сборщика) | `gn_groups_from_library.py` |
 
+Параметры `My_Stone` и `My_Stone_Prongs` по огранкам. Вход, который для огранки не имеет смысла, в панели модификатора
+не показывается; `0` у всех входов формы значит «как у камня».
+
+| Вход | Где работает |
+|---|---|
+| Width, Height, Girdle | все 18 огранок |
+| Length | все, кроме Round |
+| Corner (скос угла, мм) | все, кроме Round, Oval, Cushion |
+| Side Bulge (выпуклость сторон, %) | все, кроме Round, Oval; предел: Octagon 3.5, Marquise и Princess 6, Pear и Heart 7 |
+| Taper Angle | Emerald, Princess, Baguette, Square, Asscher, Radiant, Flanders, Octagon, Cushion, Taper |
+| Squareness | Cushion, Oval |
+| Layout: By Cut | крапана на местах огранки; Count — у Round и Marquise, ° Z — у Round |
+| Layout: By Count | Count крапанов поровну по контуру и ° Z — на всех огранках |
+
+В режиме By Cut Count у остальных огранок ничего не меняет: для своего числа крапанов включить By Count. У отдельного каста из
+плагина (Type = Crown) то же делает галочка Crown by Count.
+
+Проверка, что молчащих входов нет: `tools/tests/test_stone_params.py`.
+
 **`tools/jewel/jewel.py`** — изделие как короткая программа: `stone()`, `prongs()`, `cast()`,
 `seat()` ставят и настраивают живую связку каста. Справочник — `tools/jewel/jewel_api.md`.
 

@@ -60,7 +60,8 @@ def test():
         assert 'My_Part_Cutter' not in d.node_groups and 'My_Stone_Cutter' not in d.node_groups
         assert all('Cut Seat' not in o.modifiers[0].node_group.interface.items_tree for o in (cast,pins))
         assert not panel.control(cast.modifiers[0], 'CastBool').value
-        booleans=[n for g in d.node_groups for n in g.nodes if n.type=='MESH_BOOLEAN']
+        # The stone itself cuts its corners (Corner input). Metal has nothing but the slot.
+        booleans=[n for g in d.node_groups if g.name!='My_Stone' for n in g.nodes if n.type=='MESH_BOOLEAN']
         assert len(booleans)==1 and booleans[0].parent.label=='Subdivision, Slot'
         before=volume(cast),volume(pins)
         cutter=add('My_Part_Cutter')

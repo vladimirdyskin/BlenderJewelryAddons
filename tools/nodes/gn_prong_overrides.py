@@ -26,7 +26,7 @@ def build():
 
     gi = unique(n for n in nodes if n.type == "GROUP_INPUT")
     place = unique(n for n in nodes if n.type == "INSTANCE_ON_POINTS" and frame(n) != "V Prong")
-    tip = unique(n for n in nodes if n.type == "MENU_SWITCH")
+    tip = unique(n for n in nodes if n.type == "MENU_SWITCH" and "Claw" in n.inputs)   # not Layout
     assert [i.name for i in tip.inputs[1:4]] == ["Round", "Claw", "Tab"]
     stone = {source[n.inputs["Value"]].node.inputs["Name"].default_value: n.outputs["Value"]
              for n in nodes if n.type == "SAMPLE_INDEX" and frame(n) == "Stone Attributes"}
@@ -123,6 +123,9 @@ def build():
             if section == "Heights" and b.node.operation != "COSINE":
                 continue
             connect(replacements[a], b)
+    bad = [link.to_node.name for link in group.links if not link.is_valid]
+    if bad:
+        raise RuntimeError("Invalid links after the patch: %s" % bad)
     group["jewel_prong_overrides"] = 1
     group.update_tag()
     return group

@@ -37,8 +37,11 @@ def load_group(name):
     existing = {g.get(TEMPLATE_KEY): g for g in bpy.data.node_groups if not g.library and g.get(TEMPLATE_KEY)}
     # Keep legacy modifiers untouched, but never use a built-in seat for new parts.
     existing = {key:g for key,g in existing.items() if key not in METAL or 'Cut Seat' not in g.interface.items_tree}
-    # A My_Stone loaded before 0.8.1 has no Side Bulge / Girdle: new stones get the current one.
-    existing = {key:g for key,g in existing.items() if key != 'My_Stone' or 'Side Bulge' in g.interface.items_tree}
+    # Before 0.8.2 some stone inputs worked on a few cuts only and prongs had no Layout: new parts get the current groups.
+    existing = {key:g for key,g in existing.items() if key != 'My_Stone' or g.get('jewel_params')}
+    existing = {key:g for key,g in existing.items()
+                if key not in {'My_Part_Prongs','My_Stone_Prongs'} or 'Layout' in g.interface.items_tree}
+    existing = {key:g for key,g in existing.items() if key != 'My_Part_Cast' or 'Crown by Count' in g.interface.items_tree}
     if name in existing:
         return existing[name]
     parts = name in dict(PARTS) or name == BOOLEAN or name in STACK or name in {'My_Openwork','My_Profile_Band'}
@@ -345,6 +348,9 @@ class VIEW3D_PT_jewelry_designs(bpy.types.Panel):
                     body.label(text="Use a My_Stone object",icon='ERROR')
                 for s in md.node_group.interface.items_tree:
                     if s.item_type != 'SOCKET' or s.in_out != 'INPUT' or s.hide_in_modifier:
+                        continue
+                    # Inputs without a meaning for this cut, tip or cast type are hidden, as in the modifier panel.
+                    if not md.is_input_visible(s.identifier):
                         continue
                     if s.name.startswith('Fit ') and linked:
                         continue
