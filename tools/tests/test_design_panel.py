@@ -29,6 +29,20 @@ def test():
             ctx.view_layer.update()
             mesh = ctx.object.evaluated_get(ctx.evaluated_depsgraph_get()).data
             assert mesh.polygons, name
+        # A stone tree saved before Side Bulge / Girdle existed is kept, new stones get the current one.
+        panel = suite.design_panel
+        assert create(design='My_Stone') == {'FINISHED'}
+        current = ctx.object.modifiers[0].node_group
+        assert {'Side Bulge', 'Girdle'} <= set(current.interface.items_tree.keys())
+        assert create(design='My_Stone') == {'FINISHED'}
+        assert ctx.object.modifiers[0].node_group == current
+        del current[panel.TEMPLATE_KEY]
+        old = bpy.data.node_groups.new('My_Stone', 'GeometryNodeTree')
+        old[panel.TEMPLATE_KEY] = 'My_Stone'
+        assert create(design='My_Stone') == {'FINISHED'}
+        fresh = ctx.object.modifiers[0].node_group
+        assert fresh != old and 'Side Bulge' in fresh.interface.items_tree
+        assert create(design='My_Halo') == {'FINISHED'}
         assert create(design='My_Validation') == {'FINISHED'}
         assert create(design='My_Validation') == {'FINISHED'}
         assert len(ctx.object.modifiers)==2

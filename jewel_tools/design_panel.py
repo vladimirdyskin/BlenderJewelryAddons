@@ -37,6 +37,8 @@ def load_group(name):
     existing = {g.get(TEMPLATE_KEY): g for g in bpy.data.node_groups if not g.library and g.get(TEMPLATE_KEY)}
     # Keep legacy modifiers untouched, but never use a built-in seat for new parts.
     existing = {key:g for key,g in existing.items() if key not in METAL or 'Cut Seat' not in g.interface.items_tree}
+    # A My_Stone loaded before 0.8.1 has no Side Bulge / Girdle: new stones get the current one.
+    existing = {key:g for key,g in existing.items() if key != 'My_Stone' or 'Side Bulge' in g.interface.items_tree}
     if name in existing:
         return existing[name]
     parts = name in dict(PARTS) or name == BOOLEAN or name in STACK or name in {'My_Openwork','My_Profile_Band'}
