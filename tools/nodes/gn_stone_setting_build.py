@@ -45,7 +45,8 @@ My_Stone_Prongs: низ крапана плоский на gem_culet - set_below
     + n * ø * (0.5 - I/100), n — наружная нормаль среза. Ось X крапана — по n.
     Aim Center (только огранки с контуром): ось X крапана — от нормали контура (0) к радиусу от центра камня (100 %).
     Foot Offset (мм): нога крапана к центру камня (-) / наружу (+) по его оси X: 0 на плоскости рундиста, полный у стопы,
-    линейно — стопа сходится с кастом, который в углах с Tilt уходит внутрь быстрее крапана (Round, Claw, Tab; не V).
+    линейно — стопа сходится с кастом, который в углах с Tilt уходит внутрь быстрее крапана (Round, Claw, Tab);
+    у V-крапана — так же, по биссектрисе угла.
     Tip = Claw — крапан-коготь (build_claw_cage), клетка 16 вершин: без Set — прямое острие (4 кольца:
     основание, шейка, плечо на площадке + Above Table, кончик на Claw Length ø выше, Claw Tip % от hb);
     Set — коготь дугой по прежним крапанам Владимира (4 кольца: пятка, колено, плечо на рундисте,
@@ -1812,7 +1813,7 @@ def build_tab(b, d, bottom_z, dome_z, tilt, reach, table_z, crown, crown_z0, set
 
 
 def build_v(b, sites, loop, sharp, v_on, path, d_inter, vt, vl, bottom_z, dome_z, tilt, table_z, set_on, cover,
-            height, er, ox, oy):
+            height, er, foot, ox, oy):
     """V-крапан на острых вершинах петли (места, севшие на острую вершину; V at Corners). Два крыла вдоль
     сторон от угла (по касательным к соседним точкам петли), стенка V Thickness: Intersection % внутри
     рундиста, остальное снаружи, наружные грани параллельны сторонам, митра на острие; крыло кончается на
@@ -1820,7 +1821,9 @@ def build_v(b, sites, loop, sharp, v_on, path, d_inter, vt, vl, bottom_z, dome_z
     сдвиг наружу по биссектрисе на z tan T. Set: выше рундиста наклон внутрь по биссектрисе так, что
     внутреннее ребро верха доходит до Set Cover % пути по короне от этого угла (свой путь места), верх на
     Set Height % площадки. Решётка 4 (поперёк) x 7 (вдоль) x (4 | 7) (по высоте) с опорными петлями на
-    EDGE_HOLD * Edge Round. -> (меш V, точки мест с атрибутами _v_*)."""
+    EDGE_HOLD * Edge Round. foot (Foot Offset, мм) — сдвиг ноги по биссектрисе: 0 на рундисте и выше, полный у
+    стопы; при foot <> 0 без Set — тоже 7 уровней: петли у рундиста держат перегиб.
+    -> (меш V, точки мест с атрибутами _v_*)."""
     b.section("V Prong")
     cnt = [0]
 
@@ -1871,7 +1874,8 @@ def build_v(b, sites, loop, sharp, v_on, path, d_inter, vt, vl, bottom_z, dome_z
     sites = store(b, sites, "_v_t2", "FLOAT_VECTOR", "POINT", from_corner(attr_("_vt_out")), *at())
     sites = store(b, sites, "_v_path", "FLOAT", "POINT", path, *at())
 
-    # решётки: Set выкл — 4 уровня по высоте, Set — 7 (опорные петли у изгиба на рундисте)
+    # решётки: прямой V — 4 уровня по высоте, Set или Foot Offset — 7 (опорные петли у изгиба на рундисте)
+    bent = b.boolean("OR", set_on, b.cmp("GREATER_THAN", m("ABSOLUTE", foot), 1e-5, *at()), *at())
     hh = m("MINIMUM", m("MAXIMUM", m("MULTIPLY", er, EDGE_HOLD), 0.01), m("MULTIPLY", m("MINIMUM", vt, vl), 0.4))
     g4, ids4 = lattice(b, 4, 7, 4, *at())
     g7, ids7 = lattice(b, 4, 7, 7, *at())
@@ -1915,15 +1919,19 @@ def build_v(b, sites, loop, sharp, v_on, path, d_inter, vt, vl, bottom_z, dome_z
                                                                                          sinh)),
                                      m("MULTIPLY", z_s, m("TANGENT", tilt))), 0.0)
         lam = b.switch("FLOAT", set_on, 0.0, m("MULTIPLY", m("DIVIDE", m("MAXIMUM", z, 0.0), z_s), lam_top), *at())
-        off = m("SUBTRACT", m("MULTIPLY", z, m("TANGENT", tilt)), lam)
+        share = b.node("ShaderNodeClamp", *at())                               # Foot Offset: 0 на рундисте, 1 у стопы
+        b.link(m("DIVIDE", z, m("MINIMUM", bottom_z, -1e-4)), share.inputs["Value"])
+        off = m("ADD", m("SUBTRACT", m("MULTIPLY", z, m("TANGENT", tilt)), lam),
+                m("MULTIPLY", share.outputs["Result"], foot))
         p_ = vm("ADD", vma(b, bis, combine(b, off, off, 0.0, *at()), plan, *at()), combine(b, 0.0, 0.0, z, *at()))
         sp = b.node("GeometryNodeSetPosition", *at())
         b.link(real.outputs["Geometry"], sp.inputs["Geometry"])
         b.link(p_, sp.inputs["Position"])
         return sp.outputs["Geometry"]
     straight = place(g4, ids4, [bottom_z, m("ADD", bottom_z, hh), m("SUBTRACT", dome_z, hh), dome_z])
-    leaning = place(g7, ids7, [bottom_z, m("ADD", bottom_z, hh), neg_hh, 0.0, hh, m("SUBTRACT", z_s, hh), z_s])
-    vmesh = hold_crease(b, b.switch("GEOMETRY", set_on, straight, leaning, *at()), er, *at())
+    top = b.switch("FLOAT", set_on, dome_z, z_s, *at())
+    leaning = place(g7, ids7, [bottom_z, m("ADD", bottom_z, hh), neg_hh, 0.0, hh, m("SUBTRACT", top, hh), top])
+    vmesh = hold_crease(b, b.switch("GEOMETRY", bent, straight, leaning, *at()), er, *at())
     return vmesh, sites
 
 
@@ -2096,7 +2104,7 @@ def build_prongs():
                                                                    3800, -5200),
                                gi("Prongs", "V Thickness"), gi("Prongs", "V Length"), bottom_z, dome_z, tilt,
                                v["gem_table"], v["set_on"], gi("Prongs", "Set Cover"), gi("Prongs", "Set Height"),
-                               v["set_round"], 600, -12000)
+                               v["set_round"], gi("Prongs", "Foot Offset"), 600, -12000)
     vmesh = gate(b, has_o, vmesh, 4100, -1800)
     b.section("Outline Sites")
     x0, y0 = 5600, -3000

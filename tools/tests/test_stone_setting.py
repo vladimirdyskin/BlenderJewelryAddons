@@ -74,7 +74,8 @@
 14. V-крапан (V at Corners): Pear 6 x 9 (V на острие, два круглых на головке), Princess 6, Marquise 4 x 8,
    Triangle 6 (Wall и Basket), Set выкл/вкл — замкнуто, одна оболочка, металл не в камне; V столько, сколько
    мест на острых вершинах; стенка = V Thickness и крыло = V Length (0.02 мм, на наружных гранях вдали от
-   рёбер); без V at Corners — прежние вершины. Triangle Wall / Basket с V — одна оболочка (без V — в KNOWN).
+   рёбер); без V at Corners — прежние вершины; Foot Offset -0.3 — стопа V сдвинута на столько же по биссектрисе
+   (0.02 мм), верх на месте, замкнуто, одна оболочка. Triangle Wall / Basket с V — одна оболочка (без V — в KNOWN).
 15. Лапка (Tip = Tab): Round 6.5, Emerald 7 x 10, Oval 5 x 7, Set выкл/вкл — замкнуто, металл не в камне;
    сечение ствола ø x Tab Width (0.02 мм); Set — заход в cov - 0.05 .. + 0.03 (Round, Oval; Emerald —
    печать), торец плоский.
@@ -2061,7 +2062,8 @@ def only_prongs(ob, on=True):
 
 def check_v(errors, ss):
     """Раздел 14: V-крапан на острых вершинах."""
-    print("V case                      closed in  V  wall    wing   (V off same)")
+    print("V case                      closed in  V  wall    wing   foot   (V off same)")
+    shift = -0.3
     for cut, w, ln, types in (("Pear", 6.0, 9.0, ("Wall",)), ("Princess", 6.0, 6.0, ("Wall",)),
                               ("Marquise", 4.0, 8.0, ("Wall",)),
                               ("Triangle", 6.0, 6.0 * 1.000000358 / 1.154700756, ("Wall", "Basket"))):
@@ -2090,7 +2092,22 @@ def check_v(errors, ss):
                           if len({i for k in part for i in cf[k]}) == (146 if set_on else 92))
                 put(ob, "My_Stone", ("Setting", "Subdivision"), 2)
                 pm = evaluate(ob)
+                # Foot Offset: стопа V на первом угле уходит по биссектрисе на shift, верх на месте
+                put(ob, "My_Stone_Prongs", ("Prongs", "Foot Offset"), shift)
+                fm = evaluate(ob)
                 only_prongs(ob, False)
+                f_full = evaluate(ob)
+                put(ob, "My_Stone_Prongs", ("Prongs", "Foot Offset"), 0.0)
+                out_dir = -(corners[0][1] + corners[0][2]).normalized()
+                ends = []
+                for vs in (pm[0], fm[0]):
+                    lo, hi = min(p.z for p in vs), max(p.z for p in vs)
+                    ends.append([max(p.dot(out_dir) for p in vs if abs(p.z - z_) < 1e-4) for z_ in (lo, hi)])
+                foot, top = ends[1][0] - ends[0][0] - shift, ends[1][1] - ends[0][1]
+                f_closed, f_inside = closed_outward(f_full[0], f_full[1]), inside_stone(f_full[0], unit, w, ln)
+                if abs(foot) > 0.02 or abs(top) > 0.002 or f_closed != (True, 1) or f_inside:
+                    errors.append("V %s %s set %s, Foot Offset %.1f: foot %+.4f, top %+.4f, closed %s, inside %d" % (
+                        cut, typ, set_on, shift, foot, top, f_closed, f_inside))
                 bvh = BVHTree.FromPolygons(pm[0], pm[5])
                 # стенка и длина крыла на первом угле: ниже рундиста (без сдвига по Tilt почти), вдали от рёбер
                 c0, t1, t2 = corners[0]
@@ -2104,7 +2121,8 @@ def check_v(errors, ss):
                 put(ob, "My_Stone_Prongs", ("Prongs", "V at Corners"), False)
                 same = len(before) == len(evaluate(ob)[0])
                 tag = "V %s %s set %s" % (cut.lower(), typ.lower(), "on " if set_on else "off")
-                print("%-27s %s(%d) %d  %d  %+.4f %+.4f %s" % (tag, closed[0], closed[1], inside, n_v, wall, wing, same))
+                print("%-27s %s(%d) %d  %d  %+.4f %+.4f %+.4f %s" % (
+                    tag, closed[0], closed[1], inside, n_v, wall, wing, foot, same))
                 bad = closed != (True, 1) or inside or n_v != len(corners) or abs(wall) > 0.02 or abs(wing) > 0.02
                 if bad or not same:
                     errors.append("%s: closed %s, inside %d, V %d/%d, wall %+.4f, wing %+.4f, V off same %s" % (
