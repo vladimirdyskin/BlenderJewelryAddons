@@ -283,7 +283,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `tools/nodes/gn_screw_heads_build.py` — группа `My_Screw_Heads` (`setup(ring, values)`): «винты» по кругу кольца, модификатор
   на самом кольце (ось Y, первый винт сверху). Входы Count, Diameter (наружный край канавки), Groove/Slot Width,
   Groove/Slot Depth; поверхность каждый винт находит лучом, глубина не зависит от размера и толщины кольца. Канавки и
-  шлицы — отдельные операнды Manifold. У катеров без материала Boolean даёт граням номер несуществующего слота —
+  шлицы — отдельные операнды Manifold. Дно шлица — дугой (профиль ручного катера × Slot Depth). У катеров без материала Boolean даёт граням номер несуществующего слота —
   после него Set Material Index. Тест — `tools/tests/test_screw_heads.py`.
 - `tools/nodes/gn_groups_from_library.py` — `main(names)`: группы открытого файла заменить мастерами из
   `MyAssets.blend`; значения на модификаторах переносятся по именам, дубли помощников (`Unit …`, `Outline …`)

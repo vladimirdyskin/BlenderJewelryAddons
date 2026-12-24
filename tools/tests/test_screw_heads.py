@@ -85,6 +85,20 @@ check(WOMAN, {"Diameter": 2.4, "Groove Width": 0.2, "Slot Width": 0.5})
 check(WOMAN, {"Groove Depth": 0.6, "Slot Depth": 0.6})
 check(WOMAN, {"Diameter": 4.2, "Groove Width": 0.6, "Slot Width": 0.8})
 
+# дно шлица — как у ручного катера в ObrCartier5mm (x: расстояние от оси кольца)
+_, floor = measure(make(WOMAN, {}))
+for x, z in {0.2: 8.763, 0.5: 8.792, 0.8: 8.840, 1.0: 8.878, 1.2: 8.920, 1.28: 8.938}.items():
+    for a in (0, math.pi / 2):
+        for side in (x, -x):
+            assert abs(floor(a, side, 0.1) - z) < 0.003, (x, floor(a, side, 0.1), z)
+# размеры из рабочего файла: у концов шлиц остаётся открытым
+SLIM = {"Diameter": 3.37, "Groove Depth": 0.55, "Slot Depth": 0.44}
+band = {**WOMAN, "Thickness": 1.9}
+check(band, SLIM)
+end = measure(make(band))[1](0, 1.36, 0.1) - measure(make(band, SLIM))[1](0, 1.36, 0.1)
+print("slot depth at ends %.3f" % end)
+assert end > 0.15
+
 plain, _ = measure(make(WOMAN))
 for off in ({"Count": 0}, {"Groove Width": 0.0, "Slot Width": 0.0}, {"Groove Depth": 0.0, "Slot Depth": 0.0}):
     assert abs(measure(make(WOMAN, off))[0] - plain) < 1e-3, off
