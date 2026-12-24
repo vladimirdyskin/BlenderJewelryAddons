@@ -10,10 +10,11 @@ My_Screw_Heads — «винты» по кругу кольца: кольцева
     Groove Width — ширина кольцевого пропила; головка винта = Diameter - 2 * Groove Width
     Slot Width   — ширина пропила (шлица) в центре; идёт вдоль окружности кольца
     Groove Depth — глубина кольцевого пропила от поверхности кольца в центре винта
-    Slot Depth   — глубина шлица, отсчёт тот же
+    Slot Depth   — глубина шлица в середине, отсчёт тот же
 
 Поверхность каждый винт находит сам лучом снаружи к оси, поэтому при смене размера и толщины
-кольца глубина сохраняется. Дно обоих пропилов плоское. Ширина или глубина 0 — пропила нет.
+кольца глубина сохраняется. Дно канавки плоское, дно шлица — дугой: к концам поднимается
+пропорционально Slot Depth (профиль снят с ручного катера ObrCartier5mm). Ширина или глубина 0 — пропила нет.
 Вложенные инстансы (камни) проходят мимо Boolean нетронутыми.
 
 Boolean — Manifold: меш кольца должен быть замкнут. Канавки и шлицы перекрываются, а Manifold
@@ -32,6 +33,10 @@ GROUP_NAME = "My_Screw_Heads"
 CATALOG_ID = "0d8c4291-31b6-4372-87df-d74166d6de54"     # MyAsset
 SEGMENTS = 96        # граней на окружность канавки
 SHARP_ANGLE = 30.0   # градусы: острые рёбра у граней пропилов
+SLOT_STEPS = 32      # отрезков дуги дна шлица
+# дно шлица: подъём = ARC_RISE * Slot Depth * (t² - t³ / 3), t = |x| / (ARC_SPAN * радиус головки)
+ARC_RISE = 0.4915    # 0.3047 мм при глубине 0.62
+ARC_SPAN = 1.0725    # 1.3824 мм при радиусе головки 1.289
 CUT = "_sh_cut"      # временный атрибут граней пропила
 
 # (имя, тип, default, min, max)
@@ -92,7 +97,15 @@ def build_group(name=GROUP_NAME):
     h, z = height(g["Slot Depth"])
     cube = b.node("GeometryNodeMeshCube")
     b.link(b.vec(m("MULTIPLY", slot_half, 2.0), slot, h), cube.inputs["Size"])
-    slot_body = moved(cube.outputs["Mesh"], z)
+    cube.inputs["Vertices X"].default_value = SLOT_STEPS + 1
+    xyz = b.chain(b.node("GeometryNodeInputPosition").outputs[0], "ShaderNodeSeparateXYZ", "Vector").outputs
+    t = m("DIVIDE", m("ABSOLUTE", xyz["X"]), m("MULTIPLY", head, ARC_SPAN))
+    rise = m("MULTIPLY", m("MULTIPLY", g["Slot Depth"], ARC_RISE),
+             m("SUBTRACT", m("POWER", t, 2.0), m("DIVIDE", m("POWER", t, 3.0), 3.0)))
+    arc = b.chain(cube.outputs["Mesh"], "GeometryNodeSetPosition")
+    b.link(m("LESS_THAN", xyz["Z"], 0.0), arc.inputs["Selection"])      # только нижние точки
+    b.link(b.vec(0.0, 0.0, rise), arc.inputs["Offset"])
+    slot_body = moved(arc.outputs[0], z)
 
     # --- точки винтов на поверхности кольца ---
     b.section = "Points on the ring surface"
