@@ -22,14 +22,20 @@ My_Stone: камень-единица Diam (габарит XY 1 x 1 по цен�
     объекта Diam с масштабом (W, L, sz); выключен — невидимый носитель: инстанс меша Diam
     (Object Info без As Instance -> Geometry to Instance) с масштабом 0. Атрибуты те же, камень
     восстанавливается сбросом матрицы инстанса на масштаб (W, L, sz). Round: L = W.
+    Правило входов: на каждой огранке вход либо работает, либо спрятан из панели модификатора (cut_input: вход висит
+        на Menu Switch от Cut, и Blender сам убирает его там, где он не нужен). У всех входов формы 0 — как у камня.
+        Проверка — tools/tests/test_stone_params.py.
+    Length — все, кроме Round (у него L = W).
     Squareness (Cushion, Oval), %: камень и его контур квадратнее — точки по радиусу к суперэллипсу степени
     n0 (0 %, как сейчас: кушон CUSHION_N0, овал OVAL_N0) .. CUSHION_N1 (100 %).
-    Corner (Emerald, Asscher, Octagon, Radiant, Flanders), мм: длина скоса угла на рундисте; 0 — как у камня.
-    У Radiant, Flanders грани павильона и короны при этом гнутся (замер: до 10° в 0.5-1.75 исходного скоса).
-    Taper Angle (Taper): угол каждой боковой стороны к оси камня (поперёк оснований); 0 — как у камня.
-    Side Bulge (Trillion), %: выпуклость сторон сверху — прибавка к стреле дуги от хорды, в % ширины (0 — как у
-    камня, 10.6 %); грани остаются плоскими, габарит — Width x Length.
-    Girdle (Trillion), мм: средняя толщина рундиста; 0 — как у камня. С Height полная высота остаётся Height.
+    Corner (все с углами, то есть кроме Round, Oval, Cushion), мм: длина скоса угла на рундисте; 0 — как у камня.
+    Emerald, Asscher, Octagon, Radiant, Flanders меняют свой скос (у Radiant, Flanders грани павильона и короны при
+    этом гнутся, замер: до 10° в 0.5-1.75 исходного скоса), остальным острые вершины срезаются.
+    Taper Angle (TAPER_CUTS — четырёхугольные), градусы: наклон каждой боковой стороны к оси; 0 — как у камня.
+    Side Bulge (BULGE_CUTS — все, кроме Round и Oval), %: выпуклость сторон сверху в % ширины сверх своей; минус —
+    вогнутость. Габарит остаётся Width x Length. У Trillion грани остаются плоскими. Сверху ограничено BULGE_MAX.
+    Girdle (все), мм: средняя толщина рундиста; 0 — как у камня. Всё над рундистом поднимается (gem_lift), с Height
+    полная высота остаётся Height. У Cushion и Heart рундист волной: самое тонкое место тоньше заданного.
     Squareness / Corner / Taper Angle / Side Bulge / Girdle в работе — камень инстанс изменённой копии
     меша (JewelCraft не видит).
     Height — полная высота камня (от калетты до площадки), мм: масштаб по Z sz = Height / высота камня-единицы,
@@ -43,6 +49,9 @@ My_Stone_Prongs: низ крапана плоский на gem_culet - set_below
     Subdivision Surface уровнем set_subdiv (0 — голая клетка с crease_edge). Места: Round — Count
     точек на окружности W/2 + ø * (0.5 - I/100), поворот ° Z; Emerald — 4 середины срезов углов
     + n * ø * (0.5 - I/100), n — наружная нормаль среза. Ось X крапана — по n.
+    Layout: By Cut — места огранки, как описано выше (Count действует у Round и Marquise, ° Z — у Round); By Count —
+    Count крапанов поровну по длине контура любой огранки, ° Z двигает их вдоль контура (0 — от +X, 90° — от +Y),
+    место ближе SITE_SNAP к острой вершине встаёт на неё.
     Aim Center (только огранки с контуром): ось X крапана — от нормали контура (0) к радиусу от центра камня (100 %).
     Foot Offset (мм): нога крапана к центру камня (-) / наружу (+) по его оси X: 0 на плоскости рундиста, полный у стопы,
     линейно — стопа сходится с кастом, который в углах с Tilt уходит внутрь быстрее крапана (Round, Claw, Tab);
@@ -118,7 +127,7 @@ My_Setting_Bool: меш — металл, инстансы проходят не
 import bpy
 import importlib.util
 import os
-from math import atan2, pi, tan
+from math import atan2, pi, sin, tan
 
 REPO = os.path.expanduser("~/GitHub/BlenderJewelryAddons")
 PRONGS_PATH = os.path.join(REPO, "tools", "nodes", "gn_prongs_build.py")
@@ -149,7 +158,7 @@ RULES = {"ROUND": ("diag",), "OVAL": ("diag",), "CUSHION": ("diag",),
 # наборы мест по числу крапанов (вход Count у My_Stone_Prongs): число -> номера мест правила RULES. У контура
 # с наборами места каждого набора — свои вершины с атрибутом site_n = число набора (повторы положений —
 # в разных наборах); Count берёт набор с ближайшим числом, поровну — меньший. Огранка без наборов — крапан
-# на каждом месте, Count не действует. Маркиз: 2 — острия, 4 — на дугах, 6 — все
+# на каждом месте; Count действует только в Layout = By Count. Маркиз: 2 — острия, 4 — на дугах, 6 — все
 SITE_SETS = {"MARQUISE": {2: (0, 3), 4: (1, 2, 4, 5), 6: (0, 1, 2, 3, 4, 5)}}
 # Taper — трапеция ступенчатой огранки: основания вдоль Y (длинное на x = -W/2, короткое на x = +W/2),
 # TAPER_RATIO — короткое основание / длинное; пропорции ширина : длина — TAPER_SIZE (как камень Taper Владимира)
@@ -182,8 +191,31 @@ TRI_GMID = 0.0158                   # между верхом и низом ру
 TRI_TABLE = (0.1849, 0.0, 0.120168)
 TRI_CULET = (0.0, 0.0, -0.401195)
 TRI_CROWN, TRI_PAV = (0.240989, 0.27024, 0.09625), (0.052385, 0.058305, -0.347906)   # внутренние вершины
+TRI_CHAMFER_KX = 0.2                # срез вершин (Corner) длиной c уменьшает ширину на TRI_CHAMFER_KX * c (замер)
 TRI_TOP = ((0.394395, 0.0, 0.03083), (0.350032, 0.306249, 0.029575), (0.288675, 0.5, 0.031659))   # рундист: середина
 TRI_BOT = ((0.394395, 0.0, 0.0), (0.350032, 0.306249, 0.0), (0.288675, 0.5, 0.0))   # стороны, четверть, вершина
+# Общие изменения формы (shape_stages): у каких огранок какой вход работает. Остальным он не нужен по форме, и
+# вход гасится (cut_input): Blender прячет его из панели модификатора, пока выбрана такая огранка
+SQUARE_CUTS = ("Cushion", "Oval")
+BULGE_TIP = ("Pear", "Marquise", "Heart")               # бок между самым широким местом и остриём
+BULGE_BOX = ("Emerald", "Cushion", "Princess", "Baguette", "Square", "Asscher", "Radiant", "Flanders", "Taper")
+# стороны правильного N-угольника: N, угол нормали первой стороны, длина / ширина, апофема (ширина 1)
+BULGE_FAN = {"Octagon": (8, 0.0, 1.0, 0.5), "Trilliant": (3, pi / 2, 0.9306, 0.3528),
+             "Triangle": (3, pi / 2, 0.75 ** 0.5, 0.75 ** 0.5 / 3)}
+BULGE_CUTS = BULGE_TIP + BULGE_BOX + tuple(BULGE_FAN) + ("Trillion",)
+STRAIGHT_CUTS = tuple(c for c in BULGE_BOX if c != "Cushion") + tuple(BULGE_FAN)    # стороны без своих промежуточных точек
+CHAMFER_CUTS = ("Pear", "Marquise", "Heart", "Princess", "Baguette", "Square", "Taper", "Trillion", "Triangle")
+# Trilliant: угол — излом из двух отрезков. Конец стороны P, середина угла M в секторе стороны (u — по нормали, v — вдоль)
+TRLT_P, TRLT_M = (0.3426, 0.396), (0.28875, 0.5)
+TAPER_RINGS = ("Emerald", "Baguette", "Square", "Asscher")          # ступени: сторона ступени остаётся параллельной рундисту
+TAPER_CUTS = TAPER_RINGS + ("Princess", "Radiant", "Flanders", "Octagon", "Cushion", "Taper")
+# Side Bulge не больше BULGE_MAX (доля ширины): дальше контур перестаёт быть выпуклым — октагон уже круг, у маркиза, груши
+# и сердца остриё исчезло. BULGE_FADE — степень спада сдвига от рундиста к площадке и калетте (BULGE_FAN)
+BULGE_MAX = {"Octagon": 0.035, "Marquise": 0.06, "Pear": 0.07, "Heart": 0.07, "Princess": 0.06}
+BULGE_FADE = 3.0
+BULGE_LEVEL = 3      # Side Bulge прямых сторон: камень делится на 2 ** BULGE_LEVEL отрезков по стороне
+BULGE_LOOP = 2       # ... контур — на 2 ** BULGE_LOOP
+CHAMFER_LEG = (0.45, 0.8)    # срез острого угла (Corner) — не дальше этой доли отрезка контура до соседнего острого угла / до гладкой точки
 NO_OUTLINE = ("ROUND", "EMERALD")   # свои ветки без контура (Outline пуст) — как были
 SITE_STEPS = 64                     # точек предела на пролёт петли при выборе мест
 EPS = 1e-4          # отбор вершин рундиста камня-единицы (|x| или |y| у края габарита)
@@ -213,6 +245,7 @@ PRONGS_SOCKETS = [
     ("Tip", "NodeSocketMenu", None, None, None, None, None),
     ("Stones", "NodeSocketObject", None, None, None, None, None),
     ("Smooth", "NodeSocketBool", True, None, None, "Prongs", None),
+    ("Layout", "NodeSocketMenu", None, None, None, "Prongs", None),
     ("Count", "NodeSocketInt", 4, 2, 20, "Prongs", None),
     ("° Z", "NodeSocketFloat", 0.7854, None, None, "Prongs", "ANGLE"),
     ("ø", "NodeSocketFloat", 0.5, 0.1, None, "Prongs", None),
@@ -233,6 +266,8 @@ PRONGS_SOCKETS = [
     ("Material", "NodeSocketMaterial", None, None, None, "Prongs", None),
 ]
 TIPS = ["Round", "Claw", "Tab"]
+LAYOUTS = ["By Cut", "By Count"]
+SITE_SNAP = 0.03     # By Count: место ближе этой доли ширины к острому углу контура садится на угол
 EDGE_HOLD = 1.5     # опорные петли у рёбер новых деталей — на EDGE_HOLD * Edge Round от ребра (мм, не от размера)
 HOLD_MAX = 0.4      # опорная точка каста — не дальше этой доли стороны от её конца
 CORNER_SOFT = 0.5   # вертикальное ребро каста скругляется, если cos поворота пути в вершине больше (поворот < 60°)
@@ -315,8 +350,36 @@ SOCKETS = {STONE: STONE_SOCKETS, PRONGS: PRONGS_SOCKETS, CAST: CAST_SOCKETS, BOO
 ATTRS = [("gem_r", "FLOAT"), ("gem_size", "FLOAT"), ("gem_length", "FLOAT"), ("gem_cut", "INT"),
          ("gem_table", "FLOAT"), ("gem_culet", "FLOAT"), ("gem_crown", "FLOAT"), ("gem_cx", "FLOAT"),
          ("gem_cy", "FLOAT"), ("set_tilt", "FLOAT"), ("set_below", "FLOAT"), ("set_subdiv", "INT"),
-         ("set_on", "BOOLEAN"), ("set_round", "FLOAT"), ("gem_sz", "FLOAT")]
+         ("set_on", "BOOLEAN"), ("set_round", "FLOAT"), ("gem_sz", "FLOAT"), ("gem_lift", "FLOAT")]
 
+TOOLTIPS = {
+    STONE: {
+        ("Stone", "Length"): "Round: length is always equal to Width",
+        ("Stone", "Height"): "Full height, table to culet, mm. 0 = proportion of the cut",
+        ("Stone", "Squareness"): "Cushion, Oval: 0 = as cut, 100 = almost square",
+        ("Stone", "Corner"): "Length of the cut corner on the girdle, mm. 0 = as cut. Sharp corners and tips get a straight cut",
+        ("Stone", "Taper Angle"): "Angle of the long sides to the stone axis. 0 = as cut",
+        ("Stone", "Side Bulge"): "Extra bulge of the sides, % of width. 0 = as cut, minus = flatter or concave. Capped where the outline would stop being convex",
+        ("Stone", "Girdle"): "Girdle thickness, mm. 0 = as cut. With Height set the full height stays the same",
+        ("Setting", "Set"): "Stone is set: prong tips and bezel lip are bent over the crown",
+        ("Setting", "Edge Round"): "Rounding of the edges of cast, tab and V prongs, mm. Round and claw prongs have no edges",
+    },
+    PRONGS: {
+        ("Prongs", "Layout"): "By Cut: places typical for the cut (Count works for Round and Marquise). "
+                              "By Count: Count prongs evenly along the girdle of any cut, turned by \u00b0 Z",
+        ("Prongs", "Count"): "By Count: any cut. By Cut: Round, and Marquise 2 / 4 / 6",
+        ("Prongs", "\u00b0 Z"): "Turns the row of prongs along the girdle: 0 = +X, 90 = +Y. By Count: any cut. By Cut: Round",
+        ("Prongs", "Above Table"): "Prong height above the table before setting (Set off)",
+        ("Prongs", "Set Cover"): "Set on: how far the tip reaches over the crown",
+        ("Prongs", "Set Height"): "Set on: height of the bent tip, % of the crown height",
+        ("Prongs", "Claw Length"): "Claw before setting (Set off)",
+        ("Prongs", "Claw Bow"): "Claw with Set on",
+        ("Prongs", "Claw Swell"): "Claw with Set on",
+        ("Prongs", "V at Corners"): "V prong where a prong stands on a sharp corner of the stone",
+        ("Prongs", "Aim Center"): "Turns prongs from the girdle normal to the stone center. "
+                                  "No change where both directions are the same (Round, Square)",
+    },
+}
 _MODS = {}
 
 
@@ -575,6 +638,8 @@ def begin(name):
     rc.SOCKETS, rc.OBSOLETE = SOCKETS[name], []
     rc.ensure_interface(ng)
     ng.is_modifier = True
+    for (panel, sock), text in TOOLTIPS.get(name, {}).items():
+        rc.socket_items(ng)[(panel, sock)].description = text
     ng.nodes.clear()
     b = pr.B(ng, -400)
     keys = rc.socket_keys(ng)
@@ -741,6 +806,80 @@ def site_pick(b, mesh, count, x, y):
     best = stat(b, mesh, cost, lone, "POINT", "Min", x + 600, y - 200)
     return b.boolean("AND", lone, b.cmp("LESS_EQUAL", cost, b.math("ADD", best, 0.01, x + 800, y - 200),
                                         x + 1000, y - 200), x + 1200, y)
+
+
+def count_sites(b, dense, count, rot, w, ox, oy):
+    """Места By Count: count точек поровну по длине контура. dense — точки контура (мм, облако, по ходу против
+    часовой). rot (° Z) — сдвиг ряда: 0 — точка контура на +X, 90° — на +Y, как у Round; отсчёт — от +Y (у груши, сердца,
+    треугольника это ось симметрии), rot / 360° — доля длины. Место ближе SITE_SNAP * w к острому углу садится на угол."""
+    b.section("Count Sites")
+    cnt = [0]
+
+    def at():
+        cnt[0] += 1
+        return ox + 180 * (cnt[0] // 10), oy - 150 * (cnt[0] % 10)
+
+    def m(op, a, c=None):
+        return b.math(op, a, c, *at())
+
+    def sampled(geo, value, dtype, index):
+        n = b.node("GeometryNodeSampleIndex", *at(), data_type=dtype, domain="POINT")
+        b.link(geo, n.inputs["Geometry"])
+        b.link(value, b.enabled(n, "Value"))
+        b._set(n.inputs["Index"], index)
+        return b.enabled_out(n, "Value")
+    pos = b.node("GeometryNodeInputPosition", *at()).outputs[0]
+    idx = b.node("GeometryNodeInputIndex", *at()).outputs[0]
+    size = b.node("GeometryNodeAttributeDomainSize", *at(), component="POINTCLOUD")
+    b.link(dense, size.inputs["Geometry"])
+    n_d = size.outputs["Point Count"]
+
+    def near_pos(step):
+        return b.at_index(pos, m("FLOORED_MODULO", m("ADD", idx, float(step)), n_d), "FLOAT_VECTOR", *at())
+    ahead, behind = near_pos(1), near_pos(-1)
+    run = b.node("GeometryNodeAccumulateField", *at(), data_type="FLOAT", domain="POINT")
+    b.link(b.vmath("DISTANCE", pos, ahead, *at()), run.inputs["Value"])
+    marked = store(b, dense, "_cs_l", "FLOAT", "POINT", run.outputs["Trailing"], *at())
+    total = sampled(dense, run.outputs["Total"], "FLOAT", 0)
+    # отсчёт: точка контура на +Y — там, где |угол к +Y| наименьший
+    p = sep(b, pos, *at())
+    ang = m("ABSOLUTE", m("ARCTAN2", p["X"], p["Y"]))
+    top = b.cmp("LESS_EQUAL", ang, m("ADD", stat(b, dense, ang, None, "POINT", "Min", *at()), 1e-6), *at())
+    start = stat(b, marked, attr(b, "_cs_l", "FLOAT", *at()), top, "POINT", "Min", *at())
+    pts = b.node("GeometryNodePoints", *at())
+    b.link(count, pts.inputs["Count"])
+    part = m("ADD", m("DIVIDE", idx, count), m("SUBTRACT", m("DIVIDE", rot, 2.0 * pi), 0.25))
+    want = m("FLOORED_MODULO", m("ADD", m("MULTIPLY", part, total), start), total)
+    line = b.node("GeometryNodePointsToCurves", *at())
+    b.link(dense, line.inputs["Points"])
+    ring = b.node("GeometryNodeSetSplineCyclic", *at())
+    b.link(line.outputs["Curves"], ring.inputs["Curve"])
+    ring.inputs["Cyclic"].default_value = True
+    on = b.node("GeometryNodeSampleCurve", *at(), mode="LENGTH")
+    b.link(ring.outputs["Curve"], on.inputs["Curves"])
+    b.link(want, on.inputs["Length"])
+    # острый угол: направление контура меняется больше чем на 15°
+    d1 = b.vmath("NORMALIZE", b.vmath("SUBTRACT", pos, behind, *at()), None, *at())
+    d2 = b.vmath("NORMALIZE", b.vmath("SUBTRACT", ahead, pos, *at()), None, *at())
+    sharp = b.cmp("LESS_THAN", b.vmath("DOT_PRODUCT", d1, d2, *at()), 0.966, *at())
+    corners = b.node("GeometryNodeDeleteGeometry", *at(), domain="POINT")
+    b.link(dense, corners.inputs["Geometry"])
+    b.link(b.boolean("NOT", sharp, None, *at()), corners.inputs["Selection"])
+    corners = corners.outputs["Geometry"]
+    has = b.node("GeometryNodeAttributeDomainSize", *at(), component="POINTCLOUD")
+    b.link(corners, has.inputs["Geometry"])
+    near = b.node("GeometryNodeSampleNearest", *at(), domain="POINT")
+    b.link(corners, near.inputs["Geometry"])
+    b.link(on.outputs["Position"], near.inputs["Sample Position"])
+    c_pos = sampled(corners, pos, "FLOAT_VECTOR", near.outputs["Index"])
+    snap = b.boolean("AND", icmp(b, "GREATER_THAN", has.outputs["Point Count"], 0, *at()),
+                     b.cmp("LESS_THAN", b.vmath("DISTANCE", c_pos, on.outputs["Position"], *at()),
+                           m("MULTIPLY", w, SITE_SNAP), *at()), *at())
+    put = b.node("GeometryNodeSetPosition", *at())
+    b.link(pts.outputs["Points"], put.inputs["Geometry"])
+    b.link(b.switch("VECTOR", snap, on.outputs["Position"], c_pos, *at()), put.inputs["Position"])
+    b.frame = None
+    return put.outputs["Geometry"]
 
 
 def outline_loop(b, base, x0, y0):
@@ -1099,13 +1238,12 @@ def by_cut(b, cut, objs, x, y):
     return n.outputs[0]
 
 
-def trillion_shape(b, gi, cut, unit, w):
-    """Side Bulge и Girdle огранки Trillion. Считается в правильном треугольнике (x, y * TRI_Q), угол a — от середины
+def trillion_shape(b, cut, unit, bulge):
+    """Side Bulge огранки Trillion. Считается в правильном треугольнике (x, y * TRI_Q), угол a — от середины
     ближайшей стороны (0) до вершины (60°). Рундист — по радиусу: дуга со стрелой s вместо TRI_S0. Внутренние вершины
     короны и павильона — вдоль касательной у вершины треугольника, вслед за серединой стороны: z и плоскость грани у
     вершины прежние, грань у середины стороны остаётся плоской. z рундиста — на плоскостях соседних граней (фестоны).
-    Girdle — верх рундиста и корона поднимаются целиком; 0 — средняя толщина как у камня. В конце габарит — 1 x 1.
-    -> камень-единица, «изменён», «изменён контур», функция положения точки контура"""
+    В конце габарит — 1 x 1. -> камень-единица, «изменён», функция положения точки контура"""
     b.section("Trillion")
     ox, oy, cnt = -6000, 12000, [0]
 
@@ -1122,11 +1260,8 @@ def trillion_shape(b, gi, cut, unit, w):
     def both(p, q):
         return b.boolean("AND", p, q, *at())
 
-    bulge = m("DIVIDE", gi("Stone", "Side Bulge"), 100.0)
-    girdle = gi("Stone", "Girdle")
     is_tri = icmp(b, "EQUAL", cut, CUTS.index("Trillion"), *at())
     bulge_on = both(is_tri, b.cmp("GREATER_THAN", m("ABSOLUTE", bulge), 1e-5, *at()))
-    tri_on = b.boolean("OR", bulge_on, both(is_tri, b.cmp("GREATER_THAN", girdle, 0.0, *at())), *at())
     s = m("MAXIMUM", m("ADD", bulge, TRI_S0), TRI_S_MIN)
     ds = m("SUBTRACT", s, TRI_S0)
     rad = m("DIVIDE", ma(s, s, 0.25), m("MULTIPLY", s, 2.0))
@@ -1191,50 +1326,17 @@ def trillion_shape(b, gi, cut, unit, w):
                                                     m("MAXIMUM", r, 1e-6)), *at()), *at())
     moved = combine(b, q["X"], m("DIVIDE", q["Y"], TRI_Q), b.switch("FLOAT", on_girdle, p["Z"], zg, *at()), *at())
 
-    def set_pos(geo, position, selection=None):
+    def set_pos(geo, position):
         n = b.node("GeometryNodeSetPosition", *at())
         b.link(geo, n.inputs["Geometry"])
         b.link(position, n.inputs["Position"])
-        if selection is not None:
-            b.link(selection, n.inputs["Selection"])
         return n.outputs["Geometry"]
-    # верх рундиста и выше — по исходному z: после фестонов верх и низ по z не различить
-    marked = store(b, unit, "_tri_up", "FLOAT", "POINT", b.switch("FLOAT", top, 0.0, 1.0, *at()), *at())
-    marked = store(b, marked, "_tri_g", "FLOAT", "POINT", b.switch("FLOAT", on_girdle, 0.0, 1.0, *at()), *at())
-    bulged = b.switch("GEOMETRY", bulge_on, marked, set_pos(marked, b.switch("VECTOR", fixed, moved, pos, *at())), *at())
-
-    # толщина рундиста: среднее верха - среднее низа (вершин поровну)
-    up = b.cmp("GREATER_THAN", attr(b, "_tri_up", "FLOAT", *at()), 0.5, *at())
-    ring = b.cmp("GREATER_THAN", attr(b, "_tri_g", "FLOAT", *at()), 0.5, *at())
-    hi, lo = both(ring, up), both(ring, b.boolean("NOT", up, None, *at()))
-    z = sep(b, b.node("GeometryNodeInputPosition", *at()).outputs[0], *at())["Z"]
-
-    def g_stat(geo, sel, out):
-        return stat(b, geo, z, sel, "POINT", out, *at())
-    hi_m, lo_m = g_stat(bulged, hi, "Mean"), g_stat(bulged, lo, "Mean")
-    g_now = m("SUBTRACT", hi_m, lo_m)
-    g_cut = m("SUBTRACT", g_stat(marked, hi, "Mean"), g_stat(marked, lo, "Mean"))
-    # Girdle мм -> доли камня-единицы: масштаб по Z — W, а с Height — (Height - Girdle) / (корона + павильон)
+    bulged = set_pos(unit, b.switch("VECTOR", fixed, moved, pos, *at()))
     box = b.node("GeometryNodeBoundBox", *at())
     b.link(bulged, box.inputs["Geometry"])
     size = sep(b, b.vmath("SUBTRACT", box.outputs["Max"], box.outputs["Min"], *at()), *at())
-    height = gi("Stone", "Height")
-    body = m("DIVIDE", m("MAXIMUM", m("SUBTRACT", height, girdle), m("MULTIPLY", height, 0.1)),
-             m("SUBTRACT", size["Z"], g_now))
-    g_mm = m("DIVIDE", girdle, b.switch("FLOAT", b.cmp("GREATER_THAN", height, 0.0, *at()), w, body, *at()))
-    g_new = b.switch("FLOAT", b.cmp("GREATER_THAN", girdle, 0.0, *at()), g_cut, g_mm, *at())
-    # не тоньше, чем позволяют фестоны: самая низкая точка верха не ниже самой высокой точки низа
-    g_new = m("MAXIMUM", g_new, m("ADD", m("SUBTRACT", hi_m, g_stat(bulged, hi, "Min")),
-                                  m("SUBTRACT", g_stat(bulged, lo, "Max"), lo_m)))
-    lift = combine(b, 0.0, 0.0, m("SUBTRACT", g_new, g_now), *at())
     fit = combine(b, m("DIVIDE", 1.0, size["X"]), m("DIVIDE", 1.0, size["Y"]), 1.0, *at())
-    lifted = set_pos(bulged, b.vmath("ADD", pos, lift, *at()), up)
-    fitted = transform(b, lifted, *at(), scale=fit)
-    rm = b.node("GeometryNodeRemoveAttribute", *at())
-    rm.inputs["Pattern Mode"].default_value = "Wildcard"
-    rm.inputs["Name"].default_value = "_tri_*"
-    b.link(fitted, rm.inputs["Geometry"])
-    out = b.switch("GEOMETRY", tri_on, unit, rm.outputs["Geometry"], *at())
+    out = b.switch("GEOMETRY", bulge_on, unit, transform(b, bulged, *at(), scale=fit), *at())
 
     def warp(point, x, y):
         """точка контура (единицы): по радиусу на новую дугу и в габарит 1 x 1"""
@@ -1242,7 +1344,365 @@ def trillion_shape(b, gi, cut, unit, w):
         _sign, _a, c_, s_ = sector((c["X"], b.math("MULTIPLY", c["Y"], TRI_Q, x + 200, y)))
         return b.vmath("MULTIPLY", b.vmath("SCALE", point, arc_k(c_, s_), x + 1200, y), fit, x + 1400, y)
     b.frame = None
-    return out, tri_on, bulge_on, warp
+    return out, bulge_on, warp
+
+
+def cut_input(b, sock, cut, cuts, x, y):
+    """Вход, который работает только у огранок cuts: у остальных 0. Switch стоит сразу у входа и зависит только от Cut —
+    по нему Blender сам прячет вход из панели модификатора."""
+    on = None
+    for i, name in enumerate(cuts):
+        e = icmp(b, "EQUAL", cut, CUTS.index(name), x, y - 40 * i)
+        on = e if on is None else b.boolean("OR", on, e, x + 200, y - 40 * i)
+    return b.switch("FLOAT", on, 0.0, sock, x + 400, y)
+
+
+def girdle_shape(b, unit, girdle, height, w, unit0, reshaped):
+    """Girdle: толщина рундиста, мм (0 — как у камня), у любого камня с рундистом из вертикальных граней. Всё, что выше
+    рундиста, вместе с его верхом поднимается целиком — грани короны не меняются. Верх — вершины, у которых
+    невертикальные грани смотрят вверх (по z верх и низ не различить: фестоны). Толщина — средняя длина вертикальных
+    рёбер рундиста. С Height полная высота остаётся Height. reshaped (Side Bulge у Trillion сдвинул фестоны) — толщина
+    возвращается к толщине исходного камня unit0. -> камень-единица, «изменён», подъём (доли единицы)"""
+    b.section("Girdle")
+    ox, oy, cnt = -6000, 16000, [0]
+
+    def at():
+        cnt[0] += 1
+        return ox + 180 * (cnt[0] // 14), oy - 150 * (cnt[0] % 14)
+
+    def m(op, a, c=None):
+        return b.math(op, a, c, *at())
+    nz = sep(b, b.node("GeometryNodeInputNormal", *at()).outputs["Normal"], *at())["Z"]
+    side = b.switch("FLOAT", b.cmp("LESS_THAN", m("ABSOLUTE", nz), 0.05, *at()), m("SIGN", nz), 0.0, *at())
+    on_face = b.node("GeometryNodeStoreNamedAttribute", *at(), data_type="FLOAT", domain="FACE")
+    on_face.inputs["Name"].default_value = "_g_side"
+    b.link(unit, on_face.inputs["Geometry"])
+    b.link(side, b.enabled(on_face, "Value"))
+    marked = on_face.outputs["Geometry"]
+    up = b.cmp("GREATER_THAN", attr(b, "_g_side", "FLOAT", *at()), 0.0, *at())       # у вершины — среднее по граням
+    ev = b.node("GeometryNodeInputMeshEdgeVertices", *at())
+    edge = b.vmath("SUBTRACT", ev.outputs["Position 1"], ev.outputs["Position 2"], *at())
+    flat = b.vmath("LENGTH", b.vmath("MULTIPLY", edge, (1.0, 1.0, 0.0), *at()), None, *at())
+    vert = b.cmp("LESS_THAN", flat, 1e-4, *at())
+    length = m("ABSOLUTE", sep(b, edge, *at())["Z"])
+    now = stat(b, marked, length, vert, "EDGE", "Mean", *at())
+    thin = stat(b, marked, length, vert, "EDGE", "Min", *at())
+    given = b.cmp("GREATER_THAN", girdle, 0.0, *at())
+    on = b.boolean("AND", b.boolean("OR", given, reshaped, *at()), b.cmp("GREATER_THAN", now, 0.0, *at()), *at())
+    # мм -> доли камня-единицы: масштаб по Z — W, а с Height — (Height - Girdle) / (корона + павильон)
+    box = b.node("GeometryNodeBoundBox", *at())
+    b.link(unit, box.inputs["Geometry"])
+    size = sep(b, b.vmath("SUBTRACT", box.outputs["Max"], box.outputs["Min"], *at()), *at())["Z"]
+    body = m("DIVIDE", m("MAXIMUM", m("SUBTRACT", height, girdle), m("MULTIPLY", height, 0.1)), m("SUBTRACT", size, now))
+    want = m("DIVIDE", girdle, b.switch("FLOAT", b.cmp("GREATER_THAN", height, 0.0, *at()), w, body, *at()))
+    want = b.switch("FLOAT", given, stat(b, unit0, length, vert, "EDGE", "Mean", *at()), want, *at())
+    # не тоньше, чем позволяют фестоны: самое короткое вертикальное ребро не короче 0.001
+    lift = m("MAXIMUM", m("SUBTRACT", want, now), m("SUBTRACT", 0.001, thin))
+    sp = b.node("GeometryNodeSetPosition", *at())
+    b.link(marked, sp.inputs["Geometry"])
+    b.link(up, sp.inputs["Selection"])
+    b.link(combine(b, 0.0, 0.0, lift, *at()), sp.inputs["Offset"])
+    rm = b.node("GeometryNodeRemoveAttribute", *at())
+    rm.inputs["Name"].default_value = "_g_side"
+    b.link(sp.outputs["Geometry"], rm.inputs["Geometry"])
+    out = b.switch("GEOMETRY", on, unit, rm.outputs["Geometry"], *at())
+    return out, on, b.switch("FLOAT", on, 0.0, lift, *at())
+
+
+def tip_shapes():
+    """Контуры BULGE_TIP: {огранка: (sy, угол самого широкого места от направления на остриё, множитель)}; sy — остриё в
+    сторону +Y (1), -Y (-1) или оба (0). Множитель — чтобы наибольший сдвиг бока был равен Side Bulge."""
+    from math import hypot
+    go = load_module("gem_outline_ref", OUTLINE_PATH)
+    out = {}
+    for cut in BULGE_TIP:
+        me = builtin_outline(cut.upper()).data
+        n = len(me.edges)
+        loop = [(me.vertices[i].co.x, me.vertices[i].co.y, me.attributes["corner"].data[i].value > 0.5) for i in range(n)]
+        pts = [(p[0], p[1]) for p in go.limit_curve(loop, SITE_STEPS)]
+        tips = [p for p in loop if p[2] and abs(p[1]) > 0.4]
+        sy = 0 if len(tips) > 1 else (1 if tips[0][1] > 0 else -1)
+        wide = max(pts, key=lambda p: abs(p[0]))
+        polar = [(atan2(abs(x), (abs(y) if sy == 0 else sy * y)), hypot(x, y)) for x, y in pts]
+        phi = pi / 2 if sy == 0 else atan2(abs(wide[0]), sy * wide[1])
+        out[cut] = (sy, phi, 1.0 / max(r * tip_weight(1.0 - a / phi) for a, r in polar))
+    return out
+
+
+def tip_weight(t):
+    """0 у острия (t = 1) и у самого широкого места (t = 0, там же нулевой наклон), 1 на двух третях к острию"""
+    t = max(t, 0.0)
+    return 6.75 * t * t * (1.0 - t)
+
+
+def shape_stages(b, cut, unit, outline, w, ln, bulge, corner, alpha, bend_loop):
+    """Side Bulge (кроме Trillion), Corner острых углов и Trilliant, Taper Angle (кроме Taper) — одни и те же сдвиги у
+    камня-единицы и контура (плоскость XY, z не меняется), поэтому крапана и каст идут за камнем. Делятся на до и после
+    Corner ступенчатых огранок. В конце габарит — снова Width x Length.
+        Side Bulge, доли ширины: BULGE_TIP — бок между самым широким местом и остриём полнее, радиально; BULGE_FAN — каждая
+            сторона дугой вокруг центра; BULGE_BOX — стороны параболами. У прямых сторон промежуточных точек нет: камень
+            и контур сначала делятся, прежние рёбра камня остаются острыми, грани вдоль стороны — цилиндрические.
+        Corner, мм: Trilliant — излом угла растягивается (t раз), CHAMFER_CUTS — угол срезан вертикальной плоскостью поперёк
+            биссектрисы, длина среза на рундисте — Corner.
+        Taper Angle: сторона под углом alpha; у ступенчатых (TAPER_RINGS) стороны ступеней остаются параллельными рундисту
+            и грани плоские, у остальных — пропорционально отступу от оси (грани чуть гнутся).
+    -> функция первой части (камень, контур), функция второй части, «изменён», «изменён до ступенчатого Corner»"""
+    b.section("Shape Stages")
+    ox, oy, cnt = -14000, 6000, [0]
+
+    def at():
+        cnt[0] += 1
+        return ox + 180 * (cnt[0] // 14), oy - 150 * (cnt[0] % 14)
+
+    def m(op, a, c=None):
+        return b.math(op, a, c, *at())
+
+    def ma(a, k, c):
+        return madd(b, a, k, c, *at())
+
+    def is_cut(names):
+        out = None
+        for nm in names:
+            e = icmp(b, "EQUAL", cut, CUTS.index(nm), *at())
+            out = e if out is None else b.boolean("OR", out, e, *at())
+        return out
+
+    def by(values, default):
+        """константа по огранке: {огранка: число}"""
+        return index_switch(b, "FLOAT", cut, [float(values.get(c, default)) for c in CUTS], *at())
+
+    def both(p, q):
+        return b.boolean("AND", p, q, *at())
+
+    def set_pos(geo, position):
+        n = b.node("GeometryNodeSetPosition", *at())
+        b.link(geo, n.inputs["Geometry"])
+        b.link(position, n.inputs["Position"])
+        return n.outputs["Geometry"]
+    bulge = m("MINIMUM", bulge, by(BULGE_MAX, 1.0))
+    bulge_on = both(is_cut([c for c in BULGE_CUTS if c != "Trillion"]), b.cmp("GREATER_THAN", m("ABSOLUTE", bulge), 1e-5, *at()))
+    corner_on = b.cmp("GREATER_THAN", corner, 0.0, *at())
+    trlt_on = both(corner_on, is_cut(("Trilliant",)))
+    chamfer_on = both(corner_on, is_cut(CHAMFER_CUTS))
+    radial_on = both(bulge_on, is_cut(BULGE_TIP + tuple(BULGE_FAN)))
+    box_on = both(bulge_on, is_cut(BULGE_BOX))
+    taper_on = both(is_cut([c for c in TAPER_CUTS if c != "Taper"]), b.cmp("GREATER_THAN", alpha, 0.0, *at()))
+    first_on = b.boolean("OR", radial_on, trlt_on, *at())
+    second_on = b.boolean("OR", box_on, taper_on, *at())
+    any_on = b.boolean("OR", b.boolean("OR", first_on, second_on, *at()), chamfer_on, *at())
+
+    # --- первая часть: радиально, от центра ---
+    tips, fans = tip_shapes(), BULGE_FAN
+    sy = by({c: v[0] for c, v in tips.items()}, 0)
+    phi_w, tip_k = by({c: v[1] for c, v in tips.items()}, 1.0), by({c: v[2] for c, v in tips.items()}, 1.0)
+    fan_n, fan_a0 = by({c: v[0] for c, v in fans.items()}, 3), by({c: v[1] for c, v in fans.items()}, 0)
+    fan_q, fan_a = by({c: v[2] for c, v in fans.items()}, 1), by({c: v[3] for c, v in fans.items()}, 1)
+    half_sector = m("DIVIDE", pi, fan_n)
+    kf = m("DIVIDE", bulge, fan_a)
+    kt = m("MULTIPLY", bulge, tip_k)
+    # Trilliant: V — вершина треугольника на продолжении стороны, P' = V + t (P - V), M' так же. Габарит растёт в f(t)
+    # раз и возвращается к 1: t с поправкой, чтобы длина среза осталась Corner
+    (pu, pv), (mu, mv), au = TRLT_P, TRLT_M, BULGE_FAN["Trilliant"][3]
+    kv = 3 ** 0.5
+    slope = (pu - au) / pv
+    vu = au / (1.0 - slope * kv)
+    vv = vu * kv
+    c0 = 2.0 * (pu * pu + pv * pv) ** 0.5 * sin(pi / 3 - atan2(pv, pu))
+    grow = 2.0 * (vv - mv)
+    cr = m("DIVIDE", corner, w)
+    t = m("MINIMUM", m("DIVIDE", m("MULTIPLY", cr, 1.0 + grow), ma(cr, grow, c0)), CORNER_MAX * vv / (vv - pv))
+    pu2, pv2 = ma(t, pu - vu, vu), ma(t, pv - vv, vv)
+    mu2, mv2 = ma(t, mu - vu, vu), ma(t, mv - vv, vv)
+
+    def first(point):
+        p = sep(b, point, *at())
+        # к остриям
+        y_abs = m("ABSOLUTE", p["Y"])
+        y_tip = b.switch("FLOAT", b.cmp("LESS_THAN", m("ABSOLUTE", sy), 0.5, *at()), m("MULTIPLY", p["Y"], sy), y_abs, *at())
+        phi = m("ARCTAN2", m("ABSOLUTE", p["X"]), y_tip)
+        tt = m("MAXIMUM", m("SUBTRACT", 1.0, m("DIVIDE", phi, phi_w)), 0.0)
+        k_tip = ma(kt, m("MULTIPLY", m("MULTIPLY", tt, tt), m("MULTIPLY", m("SUBTRACT", 1.0, tt), 6.75)), 1.0)
+        # стороны N-угольника: угол от нормали ближайшей стороны
+        yq = m("MULTIPLY", p["Y"], fan_q)
+        ang = b.node("ShaderNodeMath", *at(), operation="WRAP")
+        b.link(m("SUBTRACT", m("ARCTAN2", yq, p["X"]), fan_a0), ang.inputs[0])
+        b.link(half_sector, ang.inputs[1])
+        b.link(m("MULTIPLY", half_sector, -1.0), ang.inputs[2])
+        ang = ang.outputs[0]
+        r = m("DIVIDE", m("TANGENT", ang), m("TANGENT", half_sector))
+        # у рундиста (s = 1) — полный сдвиг, к площадке и калетте спадает: иначе площадка идёт лепестками
+        rad = b.vmath("LENGTH", combine(b, p["X"], yq, 0.0, *at()), None, *at())
+        s = m("MINIMUM", m("DIVIDE", m("MULTIPLY", rad, m("COSINE", ang)), fan_a), 1.0)
+        k_fan = ma(kf, m("MULTIPLY", m("SUBTRACT", 1.0, m("MULTIPLY", r, r)), m("POWER", s, BULGE_FADE)), 1.0)
+        k = b.switch("FLOAT", is_cut(BULGE_TIP), k_fan, k_tip, *at())
+        k = b.switch("FLOAT", radial_on, 1.0, k, *at())
+        kk = combine(b, k, k, 1.0, *at())
+        # Trilliant Corner: в секторе (u, |v|) два треугольника O-A-P и O-P-M, каждый — линейно на O-A-P', O-P'-M'
+        u, v = m("MULTIPLY", rad, m("COSINE", ang)), m("MULTIPLY", rad, m("ABSOLUTE", m("SINE", ang)))
+        b1 = m("DIVIDE", v, pv)                                          # p = a1 A + b1 P
+        a1 = m("DIVIDE", ma(b1, -pu, u), au)
+        det = pu * mv - pv * mu                                          # p = a2 P + b2 M
+        a2 = m("DIVIDE", ma(u, mv, m("MULTIPLY", v, -mu)), det)
+        b2 = m("DIVIDE", ma(v, pu, m("MULTIPLY", u, -pv)), det)
+        low = b.cmp("LESS_EQUAL", m("SUBTRACT", m("MULTIPLY", v, pu), m("MULTIPLY", u, pv)), 0.0, *at())
+        un = b.switch("FLOAT", low, ma(a2, pu2, m("MULTIPLY", b2, mu2)), ma(a1, au, m("MULTIPLY", b1, pu2)), *at())
+        vn = b.switch("FLOAT", low, ma(a2, pv2, m("MULTIPLY", b2, mv2)), m("MULTIPLY", b1, pv2), *at())
+        turn = b.node("ShaderNodeVectorRotate", *at(), rotation_type="Z_AXIS")
+        b.link(combine(b, un, m("MULTIPLY", vn, m("SIGN", ang)), 0.0, *at()), turn.inputs["Vector"])
+        b.link(m("SUBTRACT", m("ARCTAN2", yq, p["X"]), ang), turn.inputs["Angle"])
+        c = sep(b, turn.outputs[0], *at())
+        cornered = b.switch("VECTOR", trlt_on, point, combine(b, c["X"], m("DIVIDE", c["Y"], fan_q), p["Z"], *at()), *at())
+        return b.vmath("MULTIPLY", cornered, kk, *at())
+
+    def subdivided(geo, level):
+        n = b.node("GeometryNodeSubdivideMesh", *at())
+        b.link(geo, n.inputs["Mesh"])
+        n.inputs["Level"].default_value = level
+        return n.outputs["Mesh"]
+
+    def bulge_points(stone, loop, on):
+        """Точки под дугу у прямых сторон (on). Камень: прежние рёбра — острые, внутри граней — гладко; у новых точек
+        контура corner = 0 (прежние вершины после деления — первые)"""
+        fine = subdivided(stone, BULGE_LEVEL)
+        sharp = b.cmp("GREATER_THAN", b.node("GeometryNodeInputMeshEdgeAngle", *at()).outputs["Unsigned Angle"], 0.005, *at())
+        for domain, value in (("FACE", True), ("EDGE", b.boolean("NOT", sharp, None, *at()))):
+            n = b.node("GeometryNodeSetShadeSmooth", *at(), domain=domain)
+            b.link(fine, n.inputs["Mesh"])
+            b._set(n.inputs["Shade Smooth"], value)
+            fine = n.outputs["Mesh"]
+        return b.switch("GEOMETRY", on, stone, fine, *at()), b.switch("GEOMETRY", on, loop, finer(loop, BULGE_LOOP, False), *at())
+
+    def finer(loop, level, curved):
+        """Контур с точками посередине отрезков. curved — предел петли прежний: гладкая вершина встаёт на
+        (P- + 6 P + P+) / 8 (узел кубического сплайна), острая остаётся"""
+        n0 = b.node("GeometryNodeAttributeDomainSize", *at(), component="MESH")
+        b.link(loop, n0.inputs["Geometry"])
+        old = icmp(b, "LESS_THAN", b.node("GeometryNodeInputIndex", *at()).outputs[0], n0.outputs["Point Count"], *at())
+        out = store(b, subdivided(loop, level), "corner", "FLOAT", "POINT",
+                    b.switch("FLOAT", old, 0.0, attr(b, "corner", "FLOAT", *at()), *at()), *at())
+        if not curved:
+            return out
+        soft = both(old, b.cmp("LESS_THAN", attr(b, "corner", "FLOAT", *at()), 0.5, *at()))
+        blur = b.node("GeometryNodeBlurAttribute", *at(), data_type="FLOAT_VECTOR")
+        b.link(b.node("GeometryNodeInputPosition", *at()).outputs[0], b.enabled(blur, "Value"))
+        blur.inputs["Iterations"].default_value = 1
+        b.link(b.switch("FLOAT", soft, 0.0, 0.5, *at()), blur.inputs["Weight"])
+        return set_pos(out, b.enabled_out(blur, "Value"))
+
+    def first_part(stone, loop):
+        stone, loop = bulge_points(stone, loop, both(bulge_on, is_cut(tuple(BULGE_FAN))))
+        loop = b.switch("GEOMETRY", both(bulge_on, is_cut(BULGE_TIP)), loop, finer(finer(loop, 1, True), 1, True), *at())
+        stone = b.switch("GEOMETRY", first_on, stone, set_pos(stone, first(b.node("GeometryNodeInputPosition", *at()).outputs[0])),
+                         *at())
+        return stone, bend_loop(loop, lambda p, _x, _y: first(p), first_on, -14000, 12000)
+
+    # --- вторая часть ---
+    r1 = m("MINIMUM", m("MAXIMUM", ma(m("DIVIDE", m("MULTIPLY", w, m("TANGENT", alpha)), ln), -2.0, 1.0), TAPER_MIN), 1.0)
+    drop = b.switch("FLOAT", taper_on, 0.0, m("MULTIPLY", m("SUBTRACT", 1.0, r1), 0.5), *at())     # половины короткой стороны
+    bx = b.switch("FLOAT", box_on, 0.0, m("MULTIPLY", bulge, 2.0), *at())
+    by_ = m("DIVIDE", m("MULTIPLY", bx, w), ln)
+
+    def second(point, half):
+        """half — полудлина ступени на высоте точки (рундист — 0.5)"""
+        p = sep(b, point, *at())
+        fx = ma(bx, ma(m("MULTIPLY", p["Y"], p["Y"]), -4.0, 1.0), 1.0)
+        fy = ma(by_, ma(m("MULTIPLY", p["X"], p["X"]), -4.0, 1.0), 1.0)
+        far = m("ADD", p["X"], 0.5)
+        ft = m("MAXIMUM", m("SUBTRACT", 1.0, m("DIVIDE", m("MULTIPLY", drop, far), half)), 0.05)
+        return combine(b, m("MULTIPLY", p["X"], fx), m("MULTIPLY", m("MULTIPLY", p["Y"], fy), ft), p["Z"], *at())
+
+    def second_part(stone, loop):
+        stone, loop = bulge_points(stone, loop, both(bulge_on, is_cut([c for c in BULGE_BOX if c in STRAIGHT_CUTS])))
+        pos = b.node("GeometryNodeInputPosition", *at()).outputs[0]
+        p = sep(b, pos, *at())
+        ring = b.node("GeometryNodeFieldMinAndMax", *at(), data_type="FLOAT", domain="POINT")
+        b.link(m("ABSOLUTE", p["Y"]), b.enabled(ring, "Value"))
+        b.link(m("ROUND", m("MULTIPLY", p["Z"], 2000.0)), ring.inputs["Group ID"])
+        # у самой калетты ступень уже сдвига: там — пропорционально, как у остальных
+        half = m("MAXIMUM", b.enabled_out(ring, "Max"), m("MULTIPLY", drop, 1.25))
+        half = b.switch("FLOAT", is_cut(TAPER_RINGS), 0.5, half, *at())
+        stone = b.switch("GEOMETRY", second_on, stone, set_pos(stone, second(pos, half)), *at())
+        loop = bend_loop(loop, lambda q, _x, _y: second(q, 0.5), second_on, -14000, 15000)
+        stone, loop = chamfer(stone, loop)
+        # габарит — 1 x 1 (масштаб от центра координат, как у камня-единицы)
+        box = b.node("GeometryNodeBoundBox", *at())
+        b.link(stone, box.inputs["Geometry"])
+        size = sep(b, b.vmath("SUBTRACT", box.outputs["Max"], box.outputs["Min"], *at()), *at())
+        fit = combine(b, m("DIVIDE", 1.0, m("MAXIMUM", size["X"], 1e-6)), m("DIVIDE", 1.0, m("MAXIMUM", size["Y"], 1e-6)), 1.0,
+                      *at())
+        return (b.switch("GEOMETRY", any_on, stone, transform(b, stone, *at(), scale=fit), *at()),
+                b.switch("GEOMETRY", any_on, loop, transform(b, loop, *at(), scale=fit), *at()))
+
+    def chamfer(stone, loop):
+        """Срез острых углов контура (в мм): у камня — Boolean ящиком у каждого угла, у контура — Fillet Curve в две точки."""
+        # Triangle, Trillion: срез углов уменьшает габарит по ширине на kx * Corner, потом он возвращается к Width
+        kx = by({"Triangle": 1.0, "Trillion": TRI_CHAMFER_KX}, 0.0)
+        c = m("DIVIDE", m("MULTIPLY", corner, w), ma(kx, corner, w))
+        mm = combine(b, w, ln, w, *at())
+        back = combine(b, m("DIVIDE", 1.0, w), m("DIVIDE", 1.0, ln), m("DIVIDE", 1.0, w), *at())
+        big = transform(b, loop, *at(), scale=mm)
+        line = b.node("GeometryNodeMeshToCurve", *at())
+        b.link(big, line.inputs["Mesh"])
+        pos = b.node("GeometryNodeInputPosition", *at()).outputs[0]
+        side, dist = [], []
+        for off in (-1, 1):
+            n = b.node("GeometryNodeOffsetPointInCurve", *at())
+            n.inputs["Offset"].default_value = off
+            d = b.vmath("SUBTRACT", b.at_index(pos, n.outputs["Point Index"], "FLOAT_VECTOR", *at()), pos, *at())
+            side.append(b.vmath("NORMALIZE", d, None, *at()))
+            part = b.switch("FLOAT", b.cmp("GREATER_THAN", b.at_index(attr(b, "corner", "FLOAT", *at()), n.outputs["Point Index"],
+                                                                      "FLOAT", *at()), 0.5, *at()),
+                            CHAMFER_LEG[1], CHAMFER_LEG[0], *at())
+            dist.append(m("MULTIPLY", b.vmath("LENGTH", d, None, *at()), part))
+        bis = b.vmath("NORMALIZE", b.vmath("ADD", side[0], side[1], *at()), None, *at())
+        dot = b.vmath("DOT_PRODUCT", side[0], side[1], *at())
+        sin_h = m("SQRT", m("MAXIMUM", m("MULTIPLY", m("SUBTRACT", 1.0, dot), 0.5), 1e-6))
+        cos_h = m("SQRT", m("MAXIMUM", m("MULTIPLY", m("ADD", 1.0, dot), 0.5), 0.0))
+        leg = m("MINIMUM", m("DIVIDE", m("MULTIPLY", c, 0.5), sin_h), m("MINIMUM", dist[0], dist[1]))
+        # выпуклый острый угол (вырез сердца — нет)
+        pick = both(b.cmp("GREATER_THAN", attr(b, "corner", "FLOAT", *at()), 0.5, *at()),
+                    b.cmp("LESS_THAN", b.vmath("DOT_PRODUCT", bis, pos, *at()), 0.0, *at()))
+        cap = b.capture(line.outputs["Curve"], {"Leg": ("FLOAT", leg), "Sin": ("FLOAT", sin_h), "Cos": ("FLOAT", cos_h),
+                                                "Bis": ("VECTOR", bis), "Pick": ("BOOLEAN", pick)}, *at())
+        o = cap.outputs
+        pts = b.node("GeometryNodeCurveToPoints", *at(), mode="EVALUATED")
+        b.link(o["Geometry"], pts.inputs["Curve"])
+        box = b.node("GeometryNodeMeshCube", *at())
+        deep, wide = m("MULTIPLY", m("MULTIPLY", o["Leg"], o["Cos"]), 1.5), m("MULTIPLY", m("MULTIPLY", o["Leg"], o["Sin"]), 3.0)
+        iop = b.node("GeometryNodeInstanceOnPoints", *at())
+        b.link(pts.outputs["Points"], iop.inputs["Points"])
+        b.link(o["Pick"], iop.inputs["Selection"])
+        b.link(box.outputs["Mesh"], iop.inputs["Instance"])
+        b.link(combine(b, deep, wide, 100.0, *at()), iop.inputs["Scale"])
+        turn = b.node("FunctionNodeAlignRotationToVector", *at(), axis="X", pivot_axis="Z")
+        b.link(o["Bis"], turn.inputs["Vector"])
+        b.link(turn.outputs["Rotation"], iop.inputs["Rotation"])
+        # внутренняя грань ящика — на leg cos(половины угла) от вершины внутрь
+        shift = m("SUBTRACT", m("MULTIPLY", o["Leg"], o["Cos"]), m("MULTIPLY", deep, 0.5))
+        place = b.node("GeometryNodeTranslateInstances", *at())
+        b.link(iop.outputs["Instances"], place.inputs["Instances"])
+        b.link(b.vmath("SCALE", o["Bis"], shift, *at()), place.inputs["Translation"])
+        place.inputs["Local Space"].default_value = False
+        boxes = b.node("GeometryNodeRealizeInstances", *at())
+        b.link(place.outputs["Instances"], boxes.inputs["Geometry"])
+        body = boolean(b, "DIFFERENCE", transform(b, stone, *at(), scale=mm), [boxes.outputs["Geometry"]], *at())
+        stone = b.switch("GEOMETRY", chamfer_on, stone, transform(b, body, *at(), scale=back), *at())
+        # контур: петля со срезами + места крапанов как были
+        fil = b.node("GeometryNodeFilletCurve", *at())
+        b.link(o["Geometry"], fil.inputs["Curve"])
+        fil.inputs["Mode"].default_value = "Poly"
+        fil.inputs["Count"].default_value = 1
+        b.link(b.switch("FLOAT", o["Pick"], 0.0, m("MULTIPLY", o["Leg"], m("DIVIDE", o["Sin"], o["Cos"])), *at()),
+               fil.inputs["Radius"])
+        wire = b.node("GeometryNodeCurveToMesh", *at())
+        b.link(fil.outputs["Curve"], wire.inputs["Curve"])
+        lone = b.node("GeometryNodeDeleteGeometry", *at(), domain="POINT")
+        b.link(big, lone.inputs["Geometry"])
+        b.link(icmp(b, "GREATER_THAN", b.node("GeometryNodeInputMeshVertexNeighbors", *at()).outputs["Vertex Count"], 0, *at()),
+               lone.inputs["Selection"])
+        cut_loop = transform(b, join(b, [wire.outputs["Mesh"], lone.outputs["Geometry"]], *at()), *at(), scale=back)
+        return stone, b.switch("GEOMETRY", chamfer_on, loop, cut_loop, *at())
+    return first_part, second_part, any_on
 
 
 def build_stone():
@@ -1257,18 +1717,23 @@ def build_stone():
     move_in_panel(ng, "Girdle", "Side Bulge")
     w = gi("Stone", "Width")
 
-    # --- огранка: номер пункта Cut; Round — L = W ---
+    # --- огранка: номер пункта Cut; Round — L = W. Входы формы, которых у огранки нет, гасятся (cut_input) ---
     b.section("Cut")
     cut = menu_switch(b, gi(None, "Cut"), CUTS, 0, 800)
     is_em = icmp(b, "EQUAL", cut, 1, 200, 800)
     ln = b.switch("FLOAT", icmp(b, "EQUAL", cut, 0, 200, 650), gi("Stone", "Length"), w, 400, 800)
+
+    bulge = b.math("DIVIDE", cut_input(b, gi("Stone", "Side Bulge"), cut, BULGE_CUTS, 0, 9000), 100.0, 600, 9000)
+    corner = cut_input(b, gi("Stone", "Corner"), cut, CORNER_CUTS + CHAMFER_CUTS + ("Trilliant",), 0, 9800)
+    alpha = cut_input(b, gi("Stone", "Taper Angle"), cut, TAPER_CUTS, 0, 10600)
+    girdle, height = gi("Stone", "Girdle"), gi("Stone", "Height")
 
     # --- Squareness (Cushion, Oval): точка камня-единицы и контура — по радиусу в k раз,
     # k(θ) = f(n) / f(n0), f(n) = (|cos θ|^n + |sin θ|^n)^(-1/n) — радиус суперэллипса; n = n0 + Squareness (n1 - n0),
     # n0 — степень контура огранки (кушон CUSHION_N0, овал OVAL_N0).
     # 0 % — k = 1 (камень остаётся инстансом объекта, JewelCraft его видит); > 0 — камень — копия меша ---
     b.section("Squareness")
-    sq = b.math("DIVIDE", gi("Stone", "Squareness"), 100.0, 0, 3200)
+    sq = b.math("DIVIDE", cut_input(b, gi("Stone", "Squareness"), cut, SQUARE_CUTS, -800, 3200), 100.0, 0, 3200)
     is_oval = icmp(b, "EQUAL", cut, CUTS.index("Oval"), 0, 3550)
     sq_on = b.boolean("AND", b.boolean("OR", icmp(b, "EQUAL", cut, CUTS.index("Cushion"), 0, 3400), is_oval, 200, 3450),
                       b.cmp("GREATER_THAN", sq, 0.0, 200, 3200), 400, 3300)
@@ -1360,7 +1825,8 @@ def build_stone():
     diam = pick.outputs["Output"]
 
     unit0 = object_info(b, diam, "ORIGINAL", 0, 400, instance=False).outputs["Geometry"]
-    unit, tri_on, bulge_on, tri_warp = trillion_shape(b, gi, cut, unit0, w)
+    unit, tri_on, tri_warp = trillion_shape(b, cut, unit0, bulge)
+    unit, girdle_on, lift = girdle_shape(b, unit, girdle, height, w, unit0, tri_on)
 
     # --- свои места крапанов: вершины без рёбер собственного меша объекта (мм, z не важен) ---
     # из проходящей геометрии они убираются (на выход не попадают), остальной меш — как был
@@ -1397,13 +1863,17 @@ def build_stone():
            o_given.inputs["Geometry"])
     o_pick = b.node("GeometryNodeSwitch", 1200, 1700, input_type="OBJECT")
     b.link(icmp(b, "GREATER_THAN", o_given.outputs["Point Count"], 0, 1000, 1700), o_pick.inputs["Switch"])
-    b.link(b.switch("OBJECT", has_own, by_cut(b, cut, [builtin_outline(c.upper()) for c in CUTS], 800, 1500),
+    # у Emerald с Side Bulge или Taper Angle своей ветки мало — тоже встроенный контур
+    em_shape = b.boolean("AND", is_em, b.boolean("OR", b.cmp("GREATER_THAN", b.math("ABSOLUTE", bulge, None, 0, 1900), 1e-5,
+                                                           200, 1900), b.cmp("GREATER_THAN", alpha, 0.0, 200, 1750), 400, 1900),
+                         600, 1900)
+    b.link(b.switch("OBJECT", b.boolean("OR", has_own, em_shape, 800, 1900), by_cut(b, cut, [builtin_outline(c.upper()) for c in CUTS], 800, 1500),
                     by_cut(b, cut, [builtin_outline(c.upper(), force=True) for c in CUTS], 800, 1300), 1000, 1500),
            o_pick.inputs["False"])
     b.link(gi(None, "Outline"), o_pick.inputs["True"])
     outline = object_info(b, o_pick.outputs["Output"], "ORIGINAL", 1400, 1700, instance=False).outputs["Geometry"]
     outline = warped_outline(outline, squared, sq_on, 1400, 4400)
-    outline = warped_outline(outline, tri_warp, bulge_on, 1400, 7400, steps=8)
+    outline = warped_outline(outline, tri_warp, tri_on, 1400, 7400, steps=8)
     b.section("Outline")
     o_size = b.node("GeometryNodeAttributeDomainSize", 1600, 1500, component="MESH")
     b.link(outline, o_size.inputs["Geometry"])
@@ -1459,7 +1929,9 @@ def build_stone():
             out = e_ if out is None else b.boolean("OR", out, e_, *at())
         return out
 
-    corner = gi("Stone", "Corner")
+    first_part, second_part, stages_on = shape_stages(b, cut, unit, outline, w, ln, bulge, corner, alpha, warped_outline)
+    stage_stone, outline = first_part(unit, outline)
+    b.section("Corner")
     c0 = b.vmath("LENGTH", combine(b, m("MULTIPLY", w, cx_u), m("MULTIPLY", ln, cy_u), 0.0, *at()), None, *at())
     t = m("MINIMUM", m("DIVIDE", corner, m("MAXIMUM", c0, 1e-6)),
           m("DIVIDE", 0.5 * CORNER_MAX, m("MAXIMUM", m("MAXIMUM", cx_u, cy_u), 1e-6)))
@@ -1498,7 +1970,6 @@ def build_stone():
     # основание на месте ---
     b.section("Taper")
     tw, tl = TAPER_SIZE
-    alpha = gi("Stone", "Taper Angle")
     r1 = m("MINIMUM", m("MAXIMUM", ma(m("DIVIDE", m("MULTIPLY", w, m("TANGENT", alpha)), ln), -2.0, 1.0), TAPER_MIN), 1.0)
     taper_on = b.boolean("AND", icmp(b, "EQUAL", cut, CUTS.index("Taper"), *at()),
                          b.cmp("GREATER_THAN", alpha, 0.0, *at()), *at())
@@ -1516,18 +1987,22 @@ def build_stone():
     # --- изменённый камень-единица и контур (после Squareness). Сдвиги — у разных огранок, вместе не бывают ---
     b.section("Shape")
     deform_on = b.boolean("OR", b.boolean("OR", sq_on, tri_on, *at()), b.boolean("OR", corner_on, taper_on, *at()), *at())
+    shape_on = b.boolean("OR", deform_on, girdle_on, *at())
+    any_shape = b.boolean("OR", shape_on, stages_on, *at())
     plain = b.switch("VECTOR", taper_on, pos, f_taper, *at())
     st_pos = b.switch("VECTOR", sq_on, b.switch("VECTOR", corner_on, plain,
                                                 b.switch("VECTOR", any_cut(CORNER_FAN), f_step, f_fan, *at()), *at()),
                       squared_pos(ox - 2200, oy), *at())
     sp = b.node("GeometryNodeSetPosition", *at())
-    b.link(unit, sp.inputs["Geometry"])
+    b.link(stage_stone, sp.inputs["Geometry"])
     b.link(st_pos, sp.inputs["Position"])
-    unit_d = b.switch("GEOMETRY", deform_on, unit, sp.outputs["Geometry"], *at())
+    unit_d = b.switch("GEOMETRY", deform_on, stage_stone, sp.outputs["Geometry"], *at())
     sp_o = b.node("GeometryNodeSetPosition", *at())
     b.link(outline, sp_o.inputs["Geometry"])
     b.link(b.switch("VECTOR", corner_on, plain, f_fan, *at()), sp_o.inputs["Position"])
     outline = b.switch("GEOMETRY", b.boolean("OR", corner_on, taper_on, *at()), outline, sp_o.outputs["Geometry"], *at())
+    unit_d, outline = second_part(unit_d, outline)
+    b.section("Shape")
     t_eff = b.switch("FLOAT", corner_on, 1.0, t, *at())
     cx = b.switch("FLOAT", is_em, 0.0, m("MULTIPLY", w, m("MULTIPLY", cx_u, t_eff)), *at())
     cy = b.switch("FLOAT", is_em, 0.0, m("MULTIPLY", ln, m("MULTIPLY", cy_u, t_eff)), *at())
@@ -1547,7 +2022,6 @@ def build_stone():
     # --- камень: инстанс Diam (W, L, sz) или невидимый носитель (масштаб 0). sz — масштаб по Z: Height > 0 —
     # полная высота камня Height (от калетты до площадки), иначе Width (пропорция камня-единицы) ---
     b.section("Stone")
-    height = gi("Stone", "Height")
     sz = b.switch("FLOAT", b.cmp("GREATER_THAN", height, 0.0, -400, -850), w,
                   b.math("DIVIDE", height, b.math("MAXIMUM", b.math("SUBTRACT", zmax, zmin, -600, -1000), 1e-6,
                                                   -400, -1000), -200, -1000), -200, -850)
@@ -1555,7 +2029,7 @@ def build_stone():
     # Squareness / Corner / Taper Angle в работе — инстанс изменённой копии меша камня-единицы (атрибуты gem_* те же)
     sq_inst = b.node("GeometryNodeGeometryToInstance", 0, -2000)
     b.link(unit_d, sq_inst.inputs["Geometry"])
-    shown = transform(b, b.switch("GEOMETRY", deform_on, object_info(b, diam, "ORIGINAL", 0, -500).outputs["Geometry"],
+    shown = transform(b, b.switch("GEOMETRY", any_shape, object_info(b, diam, "ORIGINAL", 0, -500).outputs["Geometry"],
                                   sq_inst.outputs["Instances"], 100, -500), 200, -500, scale=s_stone)
     painted = b.node("GeometryNodeSetMaterial", 400, -700)
     b.link(shown, painted.inputs["Geometry"])
@@ -1571,7 +2045,7 @@ def build_stone():
     stone = gate(b, icmp(b, "GREATER_THAN", size.outputs["Point Count"], 0, 600, -1100), stone, 800, -500)
     values = {"gem_r": b.math("MULTIPLY", w, 0.5, 800, -1300), "gem_size": w, "gem_length": ln, "gem_cut": cut,
               "gem_table": b.math("MULTIPLY", zmax, sz, 800, -1460), "gem_culet": b.math("MULTIPLY", zmin, sz, 800, -1620),
-              "gem_sz": sz,
+              "gem_sz": sz, "gem_lift": b.math("MULTIPLY", lift, sz, 800, -1780),
               "gem_crown": crown, "gem_cx": cx, "gem_cy": cy, "set_tilt": gi("Setting", "Tilt"),
               "set_below": gi("Setting", "Below Culet"), "set_subdiv": gi("Setting", "Subdivision"),
               "set_on": gi("Setting", "Set"), "set_round": gi("Setting", "Edge Round")}
@@ -1938,6 +2412,7 @@ def build_v(b, sites, loop, sharp, v_on, path, d_inter, vt, vl, bottom_z, dome_z
 def build_prongs():
     _pr, rc, _gc = mods()
     kept, had_tip = menu_values(bpy.data.node_groups.get(PRONGS), "Tip")
+    kept_lay, had_lay = menu_values(bpy.data.node_groups.get(PRONGS), "Layout")
     for cut in SITE_SETS:                       # контуры этого файла (и их копии .001) без наборов мест — дополнить
         for outline in [o for o in bpy.data.objects
                         if o.type == "MESH" and o.name.split(".")[0] == "Outline %s" % cut.title()]:
@@ -1950,10 +2425,25 @@ def build_prongs():
     d = gi("Prongs", "ø")
     tilt = v["set_tilt"]
 
+    # Layout: By Cut — места огранки; By Count — Count мест поровну по контуру у любой огранки (count_sites)
+    by_count = icmp(b, "EQUAL", menu_switch(b, gi("Prongs", "Layout"), LAYOUTS, 1100, 3000), 1, 1300, 3000)
+
     # огранка по контуру: крапан на каждом месте контура (вершина без рёбер), ось на site + n * reach,
     # n — наружная нормаль предела петли в ближайшей точке (как My_Gem_Cast); Count выбирает набор мест
     # (site_pick: у контура с наборами, сейчас — маркиз 2 / 4 / 6), у остальных контуров не действует; ° Z — нет
     base, has_o = outline_mesh(b, src, v["gem_size"], v["gem_length"], 600, -3000)
+    # изумруд без контура: By Count — по восьмиугольнику рундиста (дальше — как огранка с контуром)
+    b.section("Emerald Loop")
+    em_loop = b.boolean("AND", by_count, b.boolean("AND", is_em, b.boolean("NOT", has_o, None, 600, -5200), 800, -5200),
+                        1000, -5200)
+    ring8 = b.node("GeometryNodeMeshCircle", 600, -5400, fill_type="NONE")
+    ring8.inputs["Vertices"].default_value = 8
+    oct_ = b.node("GeometryNodeSetPosition", 1000, -5400)
+    b.link(ring8.outputs["Mesh"], oct_.inputs["Geometry"])
+    b.link(octagon_pos(b, v, 0, -5700), oct_.inputs["Position"])
+    base = b.switch("GEOMETRY", em_loop, base, store(b, oct_.outputs["Geometry"], "corner", "FLOAT", "POINT", 1.0, 1200, -5400),
+                    1400, -5200)
+    has_o = b.boolean("OR", has_o, em_loop, 1400, -5000)
     fr = outline_loop(b, base, 1800, -3000)
     b.section("Outline Sites")
     x0, y0 = 5600, -3000
@@ -1986,7 +2476,9 @@ def build_prongs():
                                                         x0 + 1000, y0 - 1000),
                                           b.vmath("SCALE", radial, aim, x0 + 1000, y0 - 1150), x0 + 1200, y0 - 1000),
                      None, x0 + 1400, y0 - 1000)
-    o_cap = b.capture(sites.outputs["Points"], {"N": ("VECTOR", normal)}, x0 + 1200, y0)
+    counted = count_sites(b, limit.outputs["Points"], gi("Prongs", "Count"), gi("Prongs", "° Z"), v["gem_size"], x0 - 3000, y0 - 6000)
+    b.section("Outline Sites")
+    o_cap = b.capture(b.switch("GEOMETRY", by_count, sites.outputs["Points"], counted, x0 + 1000, y0 + 200), {"N": ("VECTOR", normal)}, x0 + 1200, y0)
     on_limit = b.node("GeometryNodeSetPosition", x0 + 1400, y0 + 200)
     b.link(o_cap.outputs["Geometry"], on_limit.inputs["Geometry"])
     b.link(b.enabled_out(snap, "Value"), on_limit.inputs["Position"])
@@ -2029,7 +2521,8 @@ def build_prongs():
                 xc + 1600, yc - 850)
     b.frame = None
     crown = b.switch("FLOAT", has_o, v["gem_crown"], crown_o, 1300, 1700)
-    crown_z0 = b.switch("FLOAT", has_o, 0.0, z0_o, 1300, 1850)
+    # без контура корона когтя начинается от плоскости рундиста, с Girdle — выше на прибавку толщины
+    crown_z0 = b.switch("FLOAT", has_o, v["gem_lift"], z0_o, 1300, 1850)
 
     b.section("Heights")
     flat_z = b.math("SUBTRACT", v["gem_culet"], v["set_below"], 1400, 1400)
@@ -2099,12 +2592,17 @@ def build_prongs():
     # ось X крапана — наружу (поворот только вокруг Z)
     pos = b.node("GeometryNodeInputPosition", 3100, -1400).outputs[0]
     n = b.switch("VECTOR", is_em, b.vmath("NORMALIZE", pos, None, 3300, -1400), n_em, 3500, -1400)
-    vmesh, o_sites_v = build_v(b, o_sites, fr["loop"], fr["sharp"], gi("Prongs", "V at Corners"),
-                               ray.outputs["Hit Distance"], b.math("DIVIDE", gi("Prongs", "Intersection"), 100.0,
+    # размеры V — только при V at Corners (иначе Blender прячет их из панели)
+    v_on = gi("Prongs", "V at Corners")
+    v_thick = b.switch("FLOAT", v_on, 0.5, gi("Prongs", "V Thickness"), 3700, -5400)
+    v_len = b.switch("FLOAT", v_on, 1.0, gi("Prongs", "V Length"), 3700, -5550)
+    # луч от угла может пройти мимо площадки (багет: нормаль — по одной из сторон) — тогда кратчайший путь
+    v_path = b.switch("FLOAT", ray.outputs["Is Hit"], crown_o, ray.outputs["Hit Distance"], 3700, -5700)
+    vmesh, o_sites_v = build_v(b, o_sites, fr["loop"], fr["sharp"], v_on, v_path, b.math("DIVIDE", gi("Prongs", "Intersection"), 100.0,
                                                                    3800, -5200),
-                               gi("Prongs", "V Thickness"), gi("Prongs", "V Length"), bottom_z, dome_z, tilt,
-                               v["gem_table"], v["set_on"], gi("Prongs", "Set Cover"), gi("Prongs", "Set Height"),
-                               v["set_round"], gi("Prongs", "Foot Offset"), 600, -12000)
+                               v_thick, v_len, bottom_z, dome_z, tilt,
+                               v["gem_table"], v["set_on"], gi("Prongs", "Set Cover"),
+                               b.switch("FLOAT", v_on, 80.0, gi("Prongs", "Set Height"), 3700, -5850), v["set_round"], gi("Prongs", "Foot Offset"), 600, -12000)
     vmesh = gate(b, has_o, vmesh, 4100, -1800)
     b.section("Outline Sites")
     x0, y0 = 5600, -3000
@@ -2135,7 +2633,8 @@ def build_prongs():
     marked = b.g("Geometry")
     is_gem = b.cmp("GREATER_THAN", attr(b, "gem_r", "FLOAT", 3900, 1100), 0.0, 4100, 1100)
     for k_, (name, dtype, value) in enumerate((("set_count", "INT", gi("Prongs", "Count")),
-                                               ("set_rotz", "FLOAT", gi("Prongs", "° Z")))):
+                                               ("set_rotz", "FLOAT", gi("Prongs", "° Z")),
+                                               ("set_even", "BOOLEAN", by_count))):
         mk = b.node("GeometryNodeStoreNamedAttribute", 4100 + 200 * k_, 900, data_type=dtype, domain="INSTANCE")
         mk.inputs["Name"].default_value = name
         b.link(marked, mk.inputs["Geometry"])
@@ -2157,6 +2656,7 @@ def build_prongs():
     b.frame = None
     finish(b, ng, finish_metal(b, gi, "Prongs", v, use_obj, prongs, 4800, stream=marked), 6500)
     restore_menu(ng, "Tip", TIPS, kept, had_tip)
+    restore_menu(ng, "Layout", LAYOUTS, kept_lay, had_lay)
     return ng
 
 
@@ -2167,6 +2667,18 @@ OCT_K1 = [(1, 1), (1, 1), (-1, 1), (-1, 1), (-1, -1), (-1, -1), (1, -1), (1, -1)
 OCT_K2 = [(0, 1), (1, 0), (-1, 0), (0, 1), (0, -1), (-1, 0), (1, 0), (0, -1)]
 
 
+def octagon_pos(b, v, x, y):
+    """Вершины восьмиугольника рундиста изумруда, мм (поле по номеру точки)"""
+    k = b.node("GeometryNodeInputIndex", x, y).outputs[0]
+    k1 = index_switch(b, "VECTOR", k, [(a, c, 0.0) for a, c in OCT_K1], x + 200, y)
+    k2 = index_switch(b, "VECTOR", k, [(a, c, 0.0) for a, c in OCT_K2], x + 200, y - 300)
+    half = combine(b, b.math("MULTIPLY", v["gem_size"], 0.5, x + 200, y - 600),
+                   b.math("MULTIPLY", v["gem_length"], 0.5, x + 200, y - 760), 0.0, x + 400, y - 600)
+    return b.vmath("SUBTRACT", b.vmath("MULTIPLY", k1, half, x + 600, y),
+                   b.vmath("MULTIPLY", k2, combine(b, v["gem_cx"], v["gem_cy"], 0.0, x + 400, y - 900), x + 600, y - 300),
+                   x + 800, y)
+
+
 def build_cast():
     _pr, rc, gc = mods()
     kept, had_type = menu_values(bpy.data.node_groups.get(CAST), "Type")
@@ -2174,14 +2686,14 @@ def build_cast():
     ng, b, gi = begin(CAST)
     move_first(ng, "Type")
     src, use_obj = stone_source(b, gi, -200, 2400)
-    v = read_stone(b, src, 200, 2400, ATTRS + [("set_count", "INT"), ("set_rotz", "FLOAT")])
+    v = read_stone(b, src, 200, 2400, ATTRS + [("set_count", "INT"), ("set_rotz", "FLOAT"), ("set_even", "BOOLEAN")])
     is_em = icmp(b, "EQUAL", v["gem_cut"], 1, 1400, 2600)
     cast_type = menu_switch(b, gi(None, "Type"), CAST_TYPES, 1200, 2900)
     is_bezel = icmp(b, "EQUAL", cast_type, 1, 1400, 2900)
     is_basket = icmp(b, "EQUAL", cast_type, 2, 1400, 3050)
     is_crown = icmp(b, "EQUAL", cast_type, 3, 1400, 3350)
-    rail_round = b.boolean("AND", is_basket, icmp(b, "EQUAL", menu_switch(b, gi("Basket", "Rail Shape"), RAIL_SHAPES,
-                                                                              1200, 3200), 0, 1400, 3200), 1600, 3200)
+    rail_round = b.switch("BOOLEAN", is_basket, False, icmp(b, "EQUAL", menu_switch(b, gi("Basket", "Rail Shape"), RAIL_SHAPES,
+                                                                                    1200, 3200), 0, 1400, 3200), 1600, 3200)
     up = (0.0, 0.0, 1.0)
 
     # --- профиль: (d — отступ от контура, z) четырёх углов ---
@@ -2621,7 +3133,8 @@ def build_cast():
     # ShowCutter — операнды посадки инстансом: My_Setting_Bool пропускает инстансы, в металл не попадёт
     shown = b.node("GeometryNodeGeometryToInstance", x0 + 200, y0 - 400)
     b.link(join(b, seat, x0, y0 - 400), shown.inputs["Geometry"])
-    cast = join(b, [cast, gate(b, b.boolean("AND", seated, gi("Bezel", "ShowCutter"), x0 + 200, y0 - 600),
+    cast = join(b, [cast, gate(b, b.boolean("AND", seated, b.switch("BOOLEAN", is_bezel, False, gi("Bezel", "ShowCutter"),
+                                                                  x0, y0 - 800), x0 + 200, y0 - 600),
                                 shown.outputs["Instances"], x0 + 400, y0 - 400)], x0 + 600, y0)
     # камень посажен здесь — My_Setting_Bool посадку не режет второй раз (совпадающие катеры дают
     # стенки нулевой толщины). Store на домене INSTANCE ссылку инстанса на объект не ломает.
@@ -2703,6 +3216,12 @@ def build_crown(b, cast_sd, base, fr, has_o, is_em, v, circle8, p_e, z_top, h_ca
     lp = b.node("GeometryNodeCurveToPoints", *at(), mode="EVALUATED")
     b.link(loop_c, lp.inputs["Curve"])
     dense = b.switch("GEOMETRY", has_o, lp.outputs["Points"], fr["limit"].outputs["Points"], *at())
+    # Layout By Count у огранок с контуром и изумруда — те же места, что у My_Stone_Prongs (Round — окружность выше)
+    is_round = b.boolean("NOT", b.boolean("OR", has_o, is_em, *at()), None, *at())
+    even = count_sites(b, dense, v["set_count"], v["set_rotz"], v["gem_size"], ox - 3000, oy)
+    b.section("Crown")
+    sites = b.switch("GEOMETRY", b.boolean("AND", v["set_even"], b.boolean("NOT", is_round, None, *at()), *at()), sites, even,
+                     *at())
     nd = b.node("GeometryNodeAttributeDomainSize", *at(), component="POINTCLOUD")
     b.link(dense, nd.inputs["Geometry"])
     n_d = nd.outputs["Point Count"]

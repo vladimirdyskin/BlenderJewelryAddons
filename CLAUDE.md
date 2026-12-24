@@ -254,6 +254,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `tools/nodes/gn_openwork_build.py` — группа `My_Openwork` (Soul): то же место в стеке и те же входы плюс `Shape`
   (Diamond / Square / Circle / Oval), `Staggered`, `Hole Angle`, `Hole Length`, `Hole Width`; рамка на углах измеряется
   по нормали к краю. Обе версии оставлены на время проверки, Владимир выберет одну.
+- `tools/nodes/gn_stone_setting_build.py` — `My_Stone` → `My_Stone_Prongs` → `My_Stone_Cast` → `My_Setting_Bool`. Правило: вход
+  на каждой огранке либо работает, либо спрятан из панели (`cut_input` — вход через Menu Switch от `Cut`, Blender убирает его сам).
+  Новый вход или огранка — прогнать `tools/tests/test_stone_params.py`. Крапана `Layout` = By Count: Count и ° Z на любой огранке.
 - `tools/nodes/gn_solidify_xy_build.py` — группа `Solidify XY`: толщина строго в плоскости XY
   (Z не меняется), Thickness = реальная толщина по нормали.
 - `tools/nodes/gn_magen_david_build.py` — группа `My_Magen_David`: плоский Маген Давид в XY (луч по +Y),
