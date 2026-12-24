@@ -280,6 +280,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   `Face Rotation` ставит ось X объекта); `Offset Z` — сдвиг вдоль нормали фасеты. Кольцо читается с его модификаторами: Bevel дробит фасету на
   грани с теми же атрибутами, поэтому точки сливаются Merge by Distance — одна грань на фасету.
   Мастер-версии обеих — ассеты в `MyAssets.blend` (MyAsset), обновлять `publish()` из скрипта на этом файле.
+- `tools/nodes/gn_screw_heads_build.py` — группа `My_Screw_Heads` (`setup(ring, values)`): «винты» по кругу кольца, модификатор
+  на самом кольце (ось Y, первый винт сверху). Входы Count, Diameter (наружный край канавки), Groove/Slot Width,
+  Groove/Slot Depth; поверхность каждый винт находит лучом, глубина не зависит от размера и толщины кольца. Канавки и
+  шлицы — отдельные операнды Manifold. У катеров без материала Boolean даёт граням номер несуществующего слота —
+  после него Set Material Index. Тест — `tools/tests/test_screw_heads.py`.
 - `tools/nodes/gn_groups_from_library.py` — `main(names)`: группы открытого файла заменить мастерами из
   `MyAssets.blend`; значения на модификаторах переносятся по именам, дубли помощников (`Unit …`, `Outline …`)
   убираются. Нужен, когда мастер в библиотеке новее сборщика в репозитории (доработан на другом Mac и не
