@@ -113,6 +113,7 @@ git clone https://github.com/vladimirdyskin/BlenderJewelryAddons.git ~/GitHub/Bl
 | Камни по кривой | My_Gems_Curve; патчи к My_Gems_On_Curve (Exact Spacing, наклон крапанов, булеан, порядок) | `gn_gems_curve_build.py`, `gn_exact_spacing_patch.py`, `gn_prong_tilt_patch.py`, `gn_boolean_patch.py`, `gn_tidy_gems_on_curve.py` |
 | Паве рядами | Pave Rows | `gn_pave_rows_build.py` |
 | Дорожка по кругу (eternity) | My_Eternity: камень + корзинка + перемычка N раз, число камней по диаметру и зазору; корзинка и перемычка — свои объекты или из параметров тем же конвейером, что Prong/Cube (точки ломаной, толщина проволоки, бокс перемычки) | `gn_eternity_build.py` |
+| Кольцо «шахматка» | My_Checker_Ring: центральный ряд камней и два боковых со сдвигом на полшага, одно Count на все ряды; размер, толщина, выборка, ячейки-соты, посадки и крапана — в параметрах | `gn_checker_ring_build.py` |
 | Металл | My_Metal_Bool (Manifold-булеан металла, камень остаётся инстансом), Solidify XY (толщина только в XY) | `gn_metal_bool_build.py`, `gn_solidify_xy_build.py` |
 | Кольца | My_Facet_Ring (+ My_Facet_Faces — грани-носители на фасетах под камни), My_Cube_Ring | `gn_facet_ring_build.py`, `gn_cube_ring_build.py` |
 | «Винты» по кругу кольца (круглая канавка и шлиц), модификатор на самом кольце | My_Screw_Heads | `gn_screw_heads_build.py` |
