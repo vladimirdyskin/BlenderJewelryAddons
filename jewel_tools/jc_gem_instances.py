@@ -5,7 +5,8 @@
 # с Stone Material (и с Squareness / Corner / Taper Angle / Side Bulge / Girdle) камень — инстанс копии меша, такого JewelCraft
 # не видит. Модуль подменяет iter_gems: к камням JewelCraft добавляются инстансы с атрибутом gem_r > 0,
 # у которых ссылка — геометрия, а не объект, на любой глубине вложенности: My Instance Face раскладывает
-# коллекцию с объектом My_Stone, и камень лежит на несколько уровней ниже. Огранка — "gem" объекта с именем этой геометрии (Unit Pear,
+# коллекцию с объектом My_Stone, и камень лежит на несколько уровней ниже. Smooth by Angle после My_Gems_Curve
+# меняет ссылку на камень копией меша на уровень ниже gem_r — признак камня передаётся вниз. Огранка — "gem" объекта с именем этой геометрии (Unit Pear,
 # RWPRound, свой Diam), иначе атрибут gem_cut; цвет в отчёте — материал, которым покрашены грани камня; размер —
 # габарит меша камня на масштаб инстанса. Сцена и файлы JewelCraft не меняются.
 
@@ -138,8 +139,11 @@ def _nested(ref, depsgraph, cache):
     return found
 
 
-def _geometry_gems(geo, depsgraph, cache):
-    """[(матрица, gem, меш, keep)] — камни геометрии на любой глубине вложенности инстансов."""
+def _geometry_gems(geo, depsgraph, cache, in_gem=False, gem_cut=None):
+    """[(матрица, gem, меш, keep)] — камни геометрии на любой глубине вложенности инстансов.
+
+    in_gem, gem_cut — от инстанса с gem_r > 0 уровнем выше; свой gem_r на этом уровне важнее.
+    """
     pc = geo.instances_pointcloud()
     if pc is None:
         return []
@@ -160,16 +164,23 @@ def _geometry_gems(geo, depsgraph, cache):
         local = Matrix(transform[i].value)
         if ref is None or abs(local.to_3x3().determinant()) < 1e-12:  # носитель (ShowStone выкл)
             continue
-        if radius is not None and radius[i].value > 0.0 and not isinstance(ref, bpy.types.ID):
+        is_gem = radius[i].value > 0.0 if radius is not None else in_gem
+        cut_index = cut[i].value if cut is not None else gem_cut
+        if is_gem and not isinstance(ref, bpy.types.ID):
             mesh = ref.mesh
             if mesh is not None and len(mesh.vertices):
-                gem = _gem_of(ref, cut[i].value if cut is not None else None)
+                gem = _gem_of(ref, cut_index)
                 if gem is not None:
                     found.append((local, gem, mesh, keep))
                 continue
-        if index not in nested:
-            nested[index] = _nested(ref, depsgraph, cache)
-        found += [(local @ inner, *gem) for inner, *gem in nested[index]]
+            key = (index, cut_index)
+            if key not in nested:
+                nested[key] = _geometry_gems(ref, depsgraph, cache, True, cut_index)
+        else:
+            key = index
+            if key not in nested:
+                nested[key] = _nested(ref, depsgraph, cache)
+        found += [(local @ inner, *gem) for inner, *gem in nested[key]]
     return found
 
 
